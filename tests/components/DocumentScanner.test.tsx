@@ -55,4 +55,104 @@ describe("DocumentScanner Component", () => {
     expect(noticeModeBtn.className).toContain("min-h-[44px]");
     expect(formModeBtn.className).toContain("min-h-[44px]");
   });
+
+  it("preserves uploaded photo and redaction masks on hi<->en toggle, captures thin line swipes, warns on 0 masks, and locks double-tap analyze", async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    const origImage = globalThis.Image;
+    const origFetch = globalThis.fetch;
+
+    const revokedUrls: string[] = [];
+    URL.createObjectURL = vi.fn(() => "blob:http://localhost/qa-doc-1");
+    URL.revokeObjectURL = vi.fn((u: string) => {
+      revokedUrls.push(u);
+    });
+
+    class MockImg {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      naturalWidth = 800;
+      naturalHeight = 1000;
+      crossOrigin = "";
+      set src(_val: string) {
+        setTimeout(() => this.onload?.(), 0);
+      }
+    }
+    (globalThis as any).Image = MockImg;
+
+    let resolveFetch!: (val: any) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+    globalThis.fetch = fetchMock as any;
+
+    try {
+      const { DocumentScanner } = await import("@/components/DocumentScanner");
+      const { rerender } = render(<DocumentScanner language="hi" onResult={vi.fn()} />);
+
+      const fileInput = document.querySelectorAll("input[type=file]")[1] as HTMLInputElement;
+      const file = new File([new Uint8Array([137, 80, 78, 71])], "id.png", { type: "image/png" });
+      fireEvent.change(fileInput, { target: { files: [file] } });
+
+      await waitFor(() => expect(document.querySelector("canvas")).toBeInTheDocument());
+      // Let mock Image.onload fire cleanly
+      await waitFor(() => expect(revokedUrls).toHaveLength(0));
+
+      // Toggle language hi -> en: MUST NOT revoke blob URL or wipe canvas preview
+      rerender(<DocumentScanner language="en" onResult={vi.fn()} />);
+      await waitFor(() => expect(document.querySelector("canvas")).toBeInTheDocument());
+      expect(revokedUrls).toEqual([]);
+
+      // Zero-mask Analyze click must show calm confirmation prompt BEFORE firing network call
+      const analyzeBtnZero = screen.getByRole("button", { name: /Secure & Analyze Document/i });
+      fireEvent.click(analyzeBtnZero);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(screen.getByText(/blacked out|बिना छुपाए/i)).toBeInTheDocument();
+
+      // Thin horizontal finger swipe (height = 0.005 < legacy 0.01) must register as 1 mask
+      const canvas = document.querySelector("canvas")!;
+      vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+        left: 0,
+        top: 0,
+        width: 400,
+        height: 500,
+        right: 400,
+        bottom: 500,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      fireEvent.mouseDown(canvas, { clientX: 40, clientY: 100 });
+      fireEvent.mouseMove(canvas, { clientX: 160, clientY: 102.5 }); // width=0.3, height=0.005
+      fireEvent.mouseUp(canvas);
+      expect(screen.getByText(/1\s+regions masked/i)).toBeInTheDocument();
+
+      // Rapid double-tap on Analyze must fire strictly ONE fetch request
+      const analyzeBtn = screen.getByRole("button", { name: /Secure & Analyze Document/i });
+      fireEvent.click(analyzeBtn);
+      fireEvent.click(analyzeBtn);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+      resolveFetch({
+        ok: true,
+        json: async () => ({
+          document_type: "ID",
+          summary: "Readable",
+          key_fields: [],
+          action_items: [],
+          warnings: [],
+          full_explanation: "Done",
+        }),
+      });
+      await waitFor(() => expect(screen.getByText("Readable")).toBeInTheDocument());
+    } finally {
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+      (globalThis as any).Image = origImage;
+      globalThis.fetch = origFetch;
+    }
+  });
 });

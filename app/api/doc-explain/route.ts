@@ -2,18 +2,24 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { explainDocument, type DocExplanation } from "@/lib/gemini";
 import { getCachedDocExplanation, setCachedDocExplanation } from "@/lib/doc-cache";
+import { isValidByokGeminiKeyFormat } from "@/lib/ai-providers";
 import {
   validateBase64ImageInput,
   sanitizeDocExplanation,
   redactSecrets,
+  extractClientIp,
+  validateApiPostRequest,
 } from "@/lib/security";
 
 export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  const realIp = request.headers.get("x-real-ip");
-  const ip = forwardedFor ? forwardedFor.split(",")[0].trim() : realIp || "127.0.0.1";
+  const postGuard = validateApiPostRequest(request, 4_500_000);
+  if (!postGuard.ok) {
+    return NextResponse.json({ error: postGuard.error }, { status: postGuard.status });
+  }
+
+  const ip = extractClientIp(request.headers);
 
   let body: any;
   try {
@@ -25,9 +31,10 @@ export async function POST(request: NextRequest) {
   const headerKey = request.headers.get("x-gemini-api-key")?.trim();
   const bodyKey = typeof body?.user_api_key === "string" ? body.user_api_key.trim() : "";
   const customApiKey = headerKey || bodyKey || undefined;
+  const hasValidByok = isValidByokGeminiKeyFormat(customApiKey);
 
-  // Enforce rate limit only for shared server usage and never double-count after middleware
-  if (!customApiKey && request.headers.get("x-loksaathi-ratelimited") !== "1") {
+  // Enforce rate limit for all shared server or unvalidated-key requests
+  if (!hasValidByok && request.headers.get("x-loksaathi-ratelimited") !== "1") {
     const rateLimitResult = await checkRateLimit(ip);
     if (!rateLimitResult.success) {
       return NextResponse.json(
@@ -85,11 +92,12 @@ export async function POST(request: NextRequest) {
       normalizedImage,
       language,
       customApiKey,
-      mode
+      mode,
+      request.signal
     );
     const explanation = sanitizeDocExplanation(rawExplanation, language);
 
-    // Persist to Redis cache asynchronously
+    // Persist verified, PII-scrubbed explanation to Redis cache asynchronously
     setCachedDocExplanation(normalizedImage, mode, language, explanation).catch(() => {});
 
     return NextResponse.json(explanation);
@@ -101,11 +109,18 @@ export async function POST(request: NextRequest) {
       errMsg.includes("API key not valid") ||
       errMsg.includes("ACCESS_TOKEN_TYPE_UNSUPPORTED") ||
       errMsg.includes("UNAUTHENTICATED") ||
-      errMsg.includes("API_KEY_INVALID");
-    const isRateLimit =
+      errMsg.includes("API_KEY_INVALID") ||
+      errMsg.includes("CUSTOM_KEY_INVALID");
+    const isRateLimitOrBusy =
       errMsg.includes("429") ||
       errMsg.includes("quota") ||
-      errMsg.includes("RESOURCE_EXHAUSTED");
+      errMsg.includes("RESOURCE_EXHAUSTED") ||
+      errMsg.includes("503") ||
+      errMsg.includes("Service Unavailable") ||
+      errMsg.includes("SERVICE_UNAVAILABLE") ||
+      errMsg.includes("high demand") ||
+      errMsg.includes("GEMINI_REQUEST_TIMEOUT") ||
+      error?.name === "AbortError";
 
     if (isAuthError && customApiKey) {
       const authErrorResponse: DocExplanation = {
@@ -141,7 +156,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(authErrorResponse);
     }
 
-    if (isRateLimit || isAuthError) {
+    if (isRateLimitOrBusy || isAuthError) {
       const busyResponse: DocExplanation = {
         document_type:
           language === "hi"
@@ -175,7 +190,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(busyResponse);
     }
 
-    // Review Focus 2: Never return 500 on unreadable/degraded images
     const fallbackResponse: DocExplanation = {
       document_type:
         mode === "form_guide"

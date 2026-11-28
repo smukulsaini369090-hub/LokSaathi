@@ -50,4 +50,41 @@ describe("Middleware Rate Limiting", () => {
     const res = await middleware(req);
     expect(res.status).toBe(200);
   });
+
+  it("strips inbound spoofed x-loksaathi-ratelimited and enforces rate limiting on invalid/sentinel x-gemini-api-key and /api/scheme-match", async () => {
+    const { checkRateLimit } = await import("@/lib/rate-limit");
+    vi.mocked(checkRateLimit).mockResolvedValue({ success: true, remaining: 55 });
+
+    // Sentinel / invalid custom key must NOT bypass rate limiting
+    const sentinelReq = new NextRequest("http://localhost/api/voice-process", {
+      method: "POST",
+      headers: {
+        "x-gemini-api-key": "dummy-key-for-test",
+        "x-loksaathi-ratelimited": "1",
+      },
+    });
+    const res1 = await middleware(sentinelReq);
+    expect(res1.status).toBe(200);
+    expect(checkRateLimit).toHaveBeenCalledTimes(1);
+
+    // Non-BYOK /api/scheme-match must still be rate-limited even if valid-format BYOK + spoofed header are sent
+    const spoofMatchReq = new NextRequest("http://localhost/api/scheme-match", {
+      method: "POST",
+      headers: {
+        "x-gemini-api-key": "AIzaSyCustomUserKey123456789012345",
+        "x-loksaathi-ratelimited": "1",
+      },
+    });
+    const res2 = await middleware(spoofMatchReq);
+    expect(res2.status).toBe(200);
+    expect(checkRateLimit).toHaveBeenCalledTimes(2);
+
+    // Health bypass must still strip spoofed x-loksaathi-ratelimited from forwarded request headers
+    const spoofHealthReq = new NextRequest("http://localhost/api/health", {
+      method: "GET",
+      headers: { "x-loksaathi-ratelimited": "1" },
+    });
+    const res3 = await middleware(spoofHealthReq);
+    expect(res3.headers.get("x-middleware-request-x-loksaathi-ratelimited")).toBeNull();
+  });
 });

@@ -12,10 +12,12 @@ import {
   scrubCitizenPII,
   sanitizeUntrustedInput,
   sanitizeDocExplanation,
+  validateProfilePayload,
 } from "@/lib/security";
 import {
   cleanJsonResponse,
   isValidProviderSecret,
+  isValidByokGeminiKeyFormat,
   invokeZeroCardChatCascade,
   transcribeAudioViaZeroCard,
 } from "@/lib/ai-providers";
@@ -41,13 +43,15 @@ export interface DocExplanation {
   form_guide_steps?: FormGuideStep[];
 }
 
+const GEMINI_TEXT_TIMEOUT_MS = 8_000;
+const GEMINI_MEDIA_TIMEOUT_MS = 12_000;
+
 let geminiClient: GoogleGenerativeAI | null = null;
 
 export function getModelName(apiKey?: string): string {
   const configured = (process.env.GEMINI_MODEL || "").replace(/^["']|["']$/g, "").trim();
 
   // Validate that configured model is actually a valid model name (must start with "gemini-")
-  // This safeguards against cases where an API key (like AIzaSy...) was pasted into GEMINI_MODEL
   if (configured && configured.toLowerCase().startsWith("gemini-")) {
     return configured;
   }
@@ -57,7 +61,6 @@ export function getModelName(apiKey?: string): string {
     return publicModel;
   }
 
-  // Default to fast, stable, high-availability Gemini 3.5 Flash Lite
   return "gemini-3.5-flash-lite";
 }
 
@@ -93,15 +96,62 @@ export function getGeminiClient(customApiKey?: string): GoogleGenerativeAI {
   return geminiClient;
 }
 
-async function generateWithRetry(model: any, content: any, maxAttempts = 2): Promise<any> {
+async function callModelWithTimeout(
+  model: any,
+  content: any,
+  timeoutMs: number,
+  externalSignal?: AbortSignal
+): Promise<any> {
+  if (externalSignal?.aborted) {
+    const abortErr = new Error("Aborted");
+    abortErr.name = "AbortError";
+    throw abortErr;
+  }
+
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      const timeoutErr = new Error("GEMINI_REQUEST_TIMEOUT");
+      timeoutErr.name = "AbortError";
+      reject(timeoutErr);
+    }, timeoutMs);
+  });
+
+  try {
+    const callPromise = Promise.resolve(
+      model.generateContent(content, { signal: controller.signal, timeout: timeoutMs })
+    );
+    return await Promise.race([callPromise, timeoutPromise]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  }
+}
+
+async function generateWithRetry(
+  model: any,
+  content: any,
+  maxAttempts = 2,
+  timeoutMs = GEMINI_TEXT_TIMEOUT_MS,
+  externalSignal?: AbortSignal
+): Promise<any> {
   let lastError: any = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      return await model.generateContent(content);
+      return await callModelWithTimeout(model, content, timeoutMs, externalSignal);
     } catch (err: any) {
       lastError = err;
+      if (externalSignal?.aborted) throw err;
       const msg = err?.message || String(err);
-      // Non-retryable auth errors
       if (
         msg.includes("401") ||
         msg.includes("API key not valid") ||
@@ -130,7 +180,9 @@ async function generateWithRetry(model: any, content: any, maxAttempts = 2): Pro
 async function generateWithModelFallback(
   client: GoogleGenerativeAI,
   preferredModel: string,
-  content: any
+  content: any,
+  timeoutMs = GEMINI_TEXT_TIMEOUT_MS,
+  externalSignal?: AbortSignal
 ): Promise<any> {
   const candidates = Array.from(
     new Set([preferredModel, "gemini-3.5-flash-lite", "gemini-3.5-flash"])
@@ -139,12 +191,17 @@ async function generateWithModelFallback(
   let lastError: any = null;
   for (const modelName of candidates) {
     try {
+      if (externalSignal?.aborted) {
+        const abortErr = new Error("Aborted");
+        abortErr.name = "AbortError";
+        throw abortErr;
+      }
       const model = client.getGenerativeModel({ model: modelName });
-      return await generateWithRetry(model, content, 1);
+      return await generateWithRetry(model, content, 1, timeoutMs, externalSignal);
     } catch (err: any) {
       lastError = err;
+      if (externalSignal?.aborted) throw err;
       const msg = err?.message || String(err);
-      // If auth failure, stop trying other models immediately
       if (
         msg.includes("401") ||
         msg.includes("API key not valid") ||
@@ -160,8 +217,6 @@ async function generateWithModelFallback(
   throw lastError;
 }
 
-// Delegated single-source extractor from @/lib/intake-state-machine
-
 const FALLBACK_SCHEME_PROMPT = `You are LokSaathi (लोकसाथी), India's premier, empathetic civic companion for government welfare schemes.
 Extract citizen profile details (state, age, gender, occupation, annual_income_inr, category).
 Always provide warm acknowledgment, the single next relevant question, and 3-5 dynamic suggested_chips in the specified conversation language.`;
@@ -172,7 +227,7 @@ function loadPrompt(filename: string): string {
     if (existsSync(path)) {
       return readFileSync(path, "utf-8");
     }
-  } catch (err) {
+  } catch {
     console.warn(`Could not load prompt file ${filename}, using default.`);
   }
   return FALLBACK_SCHEME_PROMPT;
@@ -199,7 +254,7 @@ function normalizeParsedProfileResult(
   }
 
   return {
-    profile_updates: parsed?.profile_updates || {},
+    profile_updates: validateProfilePayload(parsed?.profile_updates),
     acknowledgment: ack,
     next_question:
       questionText ||
@@ -213,7 +268,8 @@ function normalizeParsedProfileResult(
 
 function buildAudioGuidedFallback(
   language: "hi" | "en",
-  customAck?: string
+  customAck?: string,
+  authError = false
 ): ProfileExtractionResult & { transcript: string } {
   return {
     transcript: language === "hi" ? "आवाज इनपुट" : "Voice input",
@@ -233,6 +289,7 @@ function buildAudioGuidedFallback(
         : ["🏛️ Delhi (NCT)", "🏛️ Uttar Pradesh (UP)", "🌾 Punjab (PB)", "🌾 Haryana (HR)", "🇮🇳 Other State"],
     is_complete: false,
     is_fallback: true,
+    ...(authError ? { auth_error: true } : {}),
   };
 }
 
@@ -241,7 +298,8 @@ export async function extractUserProfile(
   history: Array<{ role: "user" | "model"; text: string }>,
   language: "hi" | "en" = "hi",
   customApiKey?: string,
-  existingProfile?: Partial<UserProfile>
+  existingProfile?: Partial<UserProfile>,
+  signal?: AbortSignal
 ): Promise<ProfileExtractionResult> {
   const systemInstruction = loadPrompt("scheme-system.txt");
 
@@ -255,7 +313,6 @@ export async function extractUserProfile(
     )
     .join("\n");
 
-  // Apply DPDP PII Firewall BEFORE any outbound AI request
   const safeTranscript = scrubCitizenPII(sanitizeUntrustedInput(transcript, 2000));
 
   const knownProfileJson =
@@ -283,32 +340,60 @@ Extract profile updates and ask the next question in ${language === "hi" ? "Hind
   const cleanCustomKey = customApiKey?.trim();
   const tryGeminiExtraction = async (keyToUse?: string): Promise<ProfileExtractionResult | null> => {
     const effectiveKey = keyToUse || process.env.GEMINI_API_KEY;
-    const hasGemini =
-      isValidProviderSecret(effectiveKey) || process.env.NODE_ENV === "test";
+    const hasGemini = isValidProviderSecret(effectiveKey) || process.env.NODE_ENV === "test";
     if (!hasGemini) return null;
 
     const client = getGeminiClient(keyToUse);
     const preferredModel = getModelName(effectiveKey);
     const prompt = `${systemInstruction}\n\n${userPrompt}`;
-    const result = await generateWithModelFallback(client, preferredModel, prompt);
+    const result = await generateWithModelFallback(
+      client,
+      preferredModel,
+      prompt,
+      GEMINI_TEXT_TIMEOUT_MS,
+      signal
+    );
     const parsed = JSON.parse(cleanJsonResponse(result.response.text()));
     return normalizeParsedProfileResult(parsed, language);
   };
 
-  // Explicit power-user BYOK key takes priority if supplied, then server zero-card cascade
-  if (isValidProviderSecret(cleanCustomKey)) {
+  // Explicit BYOK mode: strictly isolated — NEVER fall back to server free-tier quotas on error or invalid key
+  if (cleanCustomKey !== undefined && cleanCustomKey !== "") {
+    if (!isValidByokGeminiKeyFormat(cleanCustomKey)) {
+      return {
+        profile_updates: {},
+        acknowledgment: "",
+        next_question: "",
+        suggested_chips: [],
+        is_complete: false,
+        is_fallback: true,
+        auth_error: true,
+      };
+    }
+
     try {
       const customResult = await tryGeminiExtraction(cleanCustomKey);
       if (customResult) return customResult;
     } catch (err) {
-      console.warn("Custom key Gemini extraction failed, falling back to zero-card cascade:", redactSecrets(err));
+      console.warn("Custom BYOK Gemini extraction failed (server fallback disabled):", redactSecrets(err));
     }
+
+    return {
+      profile_updates: {},
+      acknowledgment: "",
+      next_question: "",
+      suggested_chips: [],
+      is_complete: false,
+      is_fallback: true,
+      auth_error: true,
+    };
   }
 
   // Tier 1 & 2 (Server Zero-Card): Cloudflare Workers AI -> Groq Free Plan
   const zeroCardRes = await invokeZeroCardChatCascade({
     systemInstruction,
     userPrompt,
+    signal,
   });
   if (zeroCardRes?.data) {
     return normalizeParsedProfileResult(zeroCardRes.data, language);
@@ -322,7 +407,7 @@ Extract profile updates and ask the next question in ${language === "hi" ? "Hind
     console.error("Gemini text profile extraction fallback triggered:", redactSecrets(err));
   }
 
-  // Tier 4 (100% Uptime Local): Deterministic rule-based intake engine (no raw error strings or API key prompts)
+  // Tier 4 (100% Uptime Local): Deterministic rule-based intake engine
   const localUpdates = ruleBasedExtractor(transcript, existingProfile || {});
   return {
     profile_updates: localUpdates,
@@ -339,16 +424,17 @@ export async function extractUserProfileFromAudio(
   mimeType: string,
   history: Array<{ role: "user" | "model"; text: string }>,
   language: "hi" | "en" = "hi",
-  customApiKey?: string
+  customApiKey?: string,
+  signal?: AbortSignal
 ): Promise<ProfileExtractionResult & { transcript: string }> {
   const base64Index = audioBase64.indexOf(";base64,");
   const cleanAudio =
     base64Index !== -1
       ? audioBase64.slice(base64Index + 8)
       : audioBase64.replace(/^data:[^;]+;base64,/, "").trim();
-  const normalizedMimeType = (mimeType && mimeType.split(";")[0]) || "audio/wav";
+  const normalizedMimeType =
+    (typeof mimeType === "string" && mimeType.split(";")[0].trim()) || "audio/wav";
 
-  // Check if audio data is missing, empty, or too short (< 500 characters, less than ~0.05s)
   if (!cleanAudio || cleanAudio.length < 500) {
     return {
       transcript: language === "hi" ? "आवाज नहीं आई" : "Voice not detected",
@@ -368,17 +454,24 @@ export async function extractUserProfileFromAudio(
   }
 
   const cleanCustomKey = customApiKey?.trim();
+  const hasCustomByokParam = cleanCustomKey !== undefined && cleanCustomKey !== "";
 
-  // Tier 1 & 2 (Server Zero-Card): Cloudflare/Groq Whisper transcription -> profile extraction
-  if (!isValidProviderSecret(cleanCustomKey)) {
+  // Explicit BYOK mode: validate key and never touch server Whisper or server GEMINI_API_KEY
+  if (hasCustomByokParam && !isValidByokGeminiKeyFormat(cleanCustomKey)) {
+    return buildAudioGuidedFallback(language, undefined, true);
+  }
+
+  if (!hasCustomByokParam) {
+    // Tier 1 & 2 (Server Zero-Card): Cloudflare/Groq Whisper transcription -> profile extraction
     const transcribed = await transcribeAudioViaZeroCard(
       cleanAudio,
       normalizedMimeType,
-      language
+      language,
+      signal
     );
     if (transcribed) {
       const safeTranscript = scrubCitizenPII(sanitizeUntrustedInput(transcribed, 2000));
-      const extracted = await extractUserProfile(safeTranscript, history, language);
+      const extracted = await extractUserProfile(safeTranscript, history, language, undefined, undefined, signal);
       return {
         ...extracted,
         transcript: safeTranscript,
@@ -386,31 +479,16 @@ export async function extractUserProfileFromAudio(
     }
   }
 
-  const effectiveKey = cleanCustomKey || process.env.GEMINI_API_KEY;
+  const effectiveKey = hasCustomByokParam ? cleanCustomKey : process.env.GEMINI_API_KEY;
   const hasGemini =
-    isValidProviderSecret(effectiveKey) || process.env.NODE_ENV === "test";
+    isValidProviderSecret(effectiveKey) || (!hasCustomByokParam && process.env.NODE_ENV === "test");
 
   if (!hasGemini) {
-    // Try zero-card audio even if custom key check bypassed above
-    const transcribed = await transcribeAudioViaZeroCard(
-      cleanAudio,
-      normalizedMimeType,
-      language
-    );
-    if (transcribed) {
-      const safeTranscript = scrubCitizenPII(sanitizeUntrustedInput(transcribed, 2000));
-      const extracted = await extractUserProfile(safeTranscript, history, language);
-      return {
-        ...extracted,
-        transcript: safeTranscript,
-      };
-    }
-
     console.warn("No server AI audio provider configured; guiding citizen via tap chips & deterministic intake.");
-    return buildAudioGuidedFallback(language);
+    return buildAudioGuidedFallback(language, undefined, hasCustomByokParam);
   }
 
-  const client = getGeminiClient(cleanCustomKey);
+  const client = getGeminiClient(hasCustomByokParam ? cleanCustomKey : undefined);
   const model = client.getGenerativeModel({ model: getModelName(effectiveKey) });
   const systemInstruction = loadPrompt("scheme-system.txt");
 
@@ -450,15 +528,21 @@ Expected JSON output structure:
 }`;
 
   try {
-    const result = await generateWithRetry(model, [
-      prompt,
-      {
-        inlineData: {
-          data: cleanAudio,
-          mimeType: normalizedMimeType,
+    const result = await generateWithRetry(
+      model,
+      [
+        prompt,
+        {
+          inlineData: {
+            data: cleanAudio,
+            mimeType: normalizedMimeType,
+          },
         },
-      },
-    ]);
+      ],
+      2,
+      GEMINI_MEDIA_TIMEOUT_MS,
+      signal
+    );
 
     const parsed = JSON.parse(cleanJsonResponse(result.response.text()));
     const normalized = normalizeParsedProfileResult(parsed, language);
@@ -470,7 +554,7 @@ Expected JSON output structure:
     };
   } catch (err: any) {
     console.error("Gemini audio extraction error (falling back cleanly):", redactSecrets(err));
-    return buildAudioGuidedFallback(language);
+    return buildAudioGuidedFallback(language, undefined, hasCustomByokParam);
   }
 }
 
@@ -478,7 +562,8 @@ export async function explainDocument(
   imageBase64: string,
   language: "hi" | "en" = "hi",
   customApiKey?: string,
-  mode: "explain" | "form_guide" = "explain"
+  mode: "explain" | "form_guide" = "explain",
+  signal?: AbortSignal
 ): Promise<DocExplanation> {
   const promptFile = mode === "form_guide" ? "form-guide-system.txt" : "doc-system.txt";
   const systemInstruction = loadPrompt(promptFile);
@@ -493,13 +578,19 @@ ${
 
   const { data, mimeType } = parseBase64Image(imageBase64);
   const cleanCustomKey = customApiKey?.trim();
+  const hasCustomByokParam = cleanCustomKey !== undefined && cleanCustomKey !== "";
 
-  // Zero-card vision fallback (Cloudflare Vision -> Groq Vision) when not overridden by power-user BYOK key
-  if (!isValidProviderSecret(cleanCustomKey)) {
+  // Explicit BYOK mode: validate key and never touch zero-card server or server GEMINI_API_KEY
+  if (hasCustomByokParam && !isValidByokGeminiKeyFormat(cleanCustomKey)) {
+    throw new Error("401 CUSTOM_KEY_INVALID: API key not valid");
+  }
+
+  if (!hasCustomByokParam) {
     const visionCascade = await invokeZeroCardChatCascade({
       systemInstruction,
       userPrompt,
       imageDataUrl: `data:${mimeType};base64,${data}`,
+      signal,
     });
     if (visionCascade?.data && (visionCascade.data.document_type || visionCascade.data.summary)) {
       const parsed = { ...visionCascade.data, mode };
@@ -507,57 +598,44 @@ ${
     }
   }
 
-  const effectiveKey = cleanCustomKey || process.env.GEMINI_API_KEY;
-  const client = getGeminiClient(cleanCustomKey);
+  const effectiveKey = hasCustomByokParam ? cleanCustomKey : process.env.GEMINI_API_KEY;
+  if (!isValidProviderSecret(effectiveKey) && (hasCustomByokParam || process.env.NODE_ENV !== "test")) {
+    throw new Error("503 SERVICE_UNAVAILABLE: No AI provider configured");
+  }
+
+  const client = getGeminiClient(hasCustomByokParam ? cleanCustomKey : undefined);
   const preferredModel = getModelName(effectiveKey);
   const prompt = `${systemInstruction}\n\n${userPrompt}`;
 
-  const result = await generateWithModelFallback(client, preferredModel, [
-    prompt,
-    {
-      inlineData: {
-        data,
-        mimeType,
+  const result = await generateWithModelFallback(
+    client,
+    preferredModel,
+    [
+      prompt,
+      {
+        inlineData: {
+          data,
+          mimeType,
+        },
       },
-    },
-  ]);
+    ],
+    GEMINI_MEDIA_TIMEOUT_MS,
+    signal
+  );
 
   const text = result.response.text();
   const cleaned = cleanJsonResponse(text);
 
+  let parsed: any;
   try {
-    const parsed = JSON.parse(cleaned);
-    parsed.mode = mode;
-    return sanitizeDocExplanation(parsed, language);
+    parsed = JSON.parse(cleaned);
   } catch (err) {
     console.error("Failed to parse Gemini doc explanation JSON:", redactSecrets(err));
-    return sanitizeDocExplanation(
-      {
-        document_type:
-          mode === "form_guide"
-            ? language === "hi"
-              ? "आवेदन फॉर्म (Application Form)"
-              : "Application Form"
-            : language === "hi"
-            ? "दस्तावेज़"
-            : "Document",
-        summary:
-          language === "hi"
-            ? "दस्तावेज़ की जानकारी सफलतापूर्वक नहीं पढ़ी जा सकी। कृपया साफ फोटो दोबारा अपलोड करें।"
-            : "Could not clearly read the document details. Please upload a clearer photo.",
-        key_fields: [],
-        action_items: [],
-        warnings: [
-          language === "hi"
-            ? "फोटो धुंधली या अपठनीय हो सकती है। बेहतर रोशनी में पुनः प्रयास करें।"
-            : "Image might be blurry or illegible. Please try again with better lighting.",
-        ],
-        full_explanation: text,
-        mode,
-      },
-      language
-    );
+    throw new Error("DOC_EXPLANATION_PARSE_FAILED");
   }
+
+  parsed.mode = mode;
+  return sanitizeDocExplanation(parsed, language);
 }
 
 export async function* generateSchemeExplanation(

@@ -112,10 +112,10 @@ export async function redactAndCompress(
       if (masks.length > 0) {
         ctx.fillStyle = "#000000";
         for (const m of masks) {
-          const rx = Math.max(0, m.x * canvas.width);
-          const ry = Math.max(0, m.y * canvas.height);
-          const rw = Math.min(canvas.width - rx, m.width * canvas.width);
-          const rh = Math.min(canvas.height - ry, m.height * canvas.height);
+          const rx = Math.max(0, Math.floor(m.x * canvas.width));
+          const ry = Math.max(0, Math.floor(m.y * canvas.height));
+          const rw = Math.min(canvas.width - rx, Math.ceil(m.width * canvas.width));
+          const rh = Math.min(canvas.height - ry, Math.ceil(m.height * canvas.height));
           ctx.fillRect(rx, ry, rw, rh);
         }
       }
@@ -131,6 +131,12 @@ export async function redactAndCompress(
         sizeInKb = Math.max(1, Math.round((dataUrl.length * 3) / 4 / 1024));
       }
 
+      // Promptly release off-screen pixel buffer memory on budget Android devices
+      if (typeof HTMLCanvasElement === "undefined" || !(imageSource instanceof HTMLCanvasElement)) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+
       resolve({
         base64: dataUrl,
         redactedCount: masks.length,
@@ -144,18 +150,14 @@ export async function redactAndCompress(
       return processCanvas(imageSource, ctx);
     }
 
-    const objectUrl = URL.createObjectURL(imageSource as Blob);
-    const img = new Image();
-
-    img.onload = () => {
-      URL.revokeObjectURL(objectUrl);
-
-      // Create off-screen canvas
+    const drawSourceToScaledCanvas = (
+      source: CanvasImageSource,
+      srcWidth: number,
+      srcHeight: number
+    ) => {
       const canvas = document.createElement("canvas");
-      let width = img.width;
-      let height = img.height;
-
-      // Scale down large images (max 1600px dimension)
+      let width = srcWidth;
+      let height = srcHeight;
       const MAX_DIMENSION = 1600;
       if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
         if (width > height) {
@@ -175,16 +177,41 @@ export async function redactAndCompress(
         return reject(new Error("Unable to initialize canvas context"));
       }
 
-      // Draw initial image
-      ctx.drawImage(img, 0, 0, width, height);
+      ctx.drawImage(source, 0, 0, width, height);
       processCanvas(canvas, ctx);
     };
 
-    img.onerror = (err) => {
-      URL.revokeObjectURL(objectUrl);
-      reject(new Error("Failed to load image for processing: " + err));
+    const loadViaImageElement = () => {
+      const objectUrl = URL.createObjectURL(imageSource as Blob);
+      const img = new Image();
+
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        drawSourceToScaledCanvas(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+      };
+
+      img.onerror = (err) => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error("Failed to load image for processing: " + err));
+      };
+
+      img.src = objectUrl;
     };
 
-    img.src = objectUrl;
+    if (typeof createImageBitmap === "function") {
+      createImageBitmap(imageSource as Blob)
+        .then((bitmap) => {
+          try {
+            drawSourceToScaledCanvas(bitmap, bitmap.width, bitmap.height);
+          } finally {
+            if (typeof bitmap.close === "function") bitmap.close();
+          }
+        })
+        .catch(() => {
+          loadViaImageElement();
+        });
+    } else {
+      loadViaImageElement();
+    }
   });
 }

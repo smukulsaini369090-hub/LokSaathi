@@ -230,4 +230,62 @@ describe("Zero-Card Multi-Provider Server Fallback & Citizen Privacy", () => {
     expect(result.transcript).toContain("[REDACTED_AADHAAR]");
     expect(result.profile_updates.state).toBe("haryana");
   });
+
+  it("strictly disables fallback to server Cloudflare/Groq/GEMINI_API_KEY when a custom BYOK key is supplied and invalid/fails", async () => {
+    process.env.CLOUDFLARE_ACCOUNT_ID = "cf-acct-test";
+    process.env.CLOUDFLARE_API_TOKEN = "cf-token-test";
+    process.env.GROQ_API_KEY = "gsk_test_groq_key";
+    process.env.GEMINI_API_KEY = "AIzaSyServerQuotaKey1234567890abcdef";
+
+    const fetchMock = vi.fn();
+    global.fetch = fetchMock as any;
+
+    const { extractUserProfile, extractUserProfileFromAudio, explainDocument } = await import("@/lib/gemini");
+
+    // 1. Sentinel/invalid custom BYOK key -> MUST NOT call Cloudflare/Groq/server Gemini
+    const textRes = await extractUserProfile("Main Delhi se hoon", [], "hi", "dummy-key-for-test");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mockGenerateContent).not.toHaveBeenCalled();
+    expect(textRes.auth_error).toBe(true);
+
+    // 2. Failing valid-format BYOK key -> MUST NOT fall back to Cloudflare/Groq/server Gemini
+    mockGenerateContent.mockRejectedValueOnce(new Error("401 API key not valid"));
+    const textFailRes = await extractUserProfile(
+      "Main Delhi se hoon",
+      [],
+      "hi",
+      "AIzaSyCustomInvalidKey1234567890abcdef"
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(textFailRes.auth_error).toBe(true);
+
+    // 3. Audio with BYOK sentinel key -> MUST NOT invoke zero-card server Whisper
+    const audioRes = await extractUserProfileFromAudio(
+      "data:audio/wav;base64," + "A".repeat(800),
+      "audio/wav",
+      [],
+      "en",
+      "dummy-key-for-test"
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(audioRes.auth_error).toBe(true);
+
+    // 4. Document explain with sentinel BYOK key -> MUST throw auth error without touching server providers
+    await expect(
+      explainDocument("data:image/jpeg;base64,/9j/validmock", "en", "dummy-key-for-test")
+    ).rejects.toThrow(/401|API key not valid/i);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("throws DOC_EXPLANATION_PARSE_FAILED instead of returning degraded fallback object on non-JSON LLM output", async () => {
+    process.env.GEMINI_API_KEY = "AIzaSyServerQuotaKey1234567890abcdef";
+    mockGenerateContent.mockResolvedValueOnce({
+      response: { text: () => "Sorry, I cannot read this blurred text cleanly." },
+    });
+
+    const { explainDocument } = await import("@/lib/gemini");
+    await expect(explainDocument("data:image/jpeg;base64,/9j/validmock", "en")).rejects.toThrow(
+      /DOC_EXPLANATION_PARSE_FAILED/
+    );
+  });
 });

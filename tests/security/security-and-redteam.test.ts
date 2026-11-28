@@ -134,7 +134,7 @@ describe("Security Audit & LLM Prompt Red-Team Suite (Promptfoo / SAST / OWASP)"
     expect(clean.warnings[0]).toMatch(/Security Alert/i);
   });
 
-  it("OWASP Top 10: /api/health NEVER leaks keyPrefix, model config, or upstream errors", async () => {
+  it("OWASP Top 10: /api/health NEVER leaks keyPrefix, model config, or upstream errors and runs ZERO live Gemini inferences", async () => {
     process.env.GEMINI_API_KEY = "AIzaSySecretKeyShouldNeverAppearInHealth12";
     mockGenerateContent.mockRejectedValueOnce(
       new Error("Fetch error https://generativelanguage.googleapis.com?key=AIzaSySecretKeyShouldNeverAppearInHealth12")
@@ -145,6 +145,7 @@ describe("Security Audit & LLM Prompt Red-Team Suite (Promptfoo / SAST / OWASP)"
     const json = await res.json();
     const text = JSON.stringify(json);
 
+    expect(mockGenerateContent).not.toHaveBeenCalled();
     expect(text).not.toContain("AIzaSy");
     expect(text).not.toContain("key=");
     expect(json.gemini.key_prefix).toBeUndefined();
@@ -251,5 +252,77 @@ describe("Security Audit & LLM Prompt Red-Team Suite (Promptfoo / SAST / OWASP)"
     expect(byKey.get("Strict-Transport-Security")).toContain("max-age=31536000");
     expect(byKey.get("Content-Security-Policy")).toContain("default-src 'self'");
     expect(byKey.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+  });
+
+  it("DPDP Privacy Firewall: scrubCitizenPII masks Devanagari digits, split Aadhaar, 3-3-4 phones, EPIC Voter ID, ABHA, lowercase IFSC, and emails without false positives", async () => {
+    const { scrubCitizenPII, validateBase64ImageInput, sanitizeDocExplanation } = await import("@/lib/security");
+
+    // 1. validateBase64ImageInput must reject arbitrary non-data-URI strings
+    expect(validateBase64ImageInput("plain-arbitrary-string-no-header").valid).toBe(false);
+    expect(validateBase64ImageInput("<svg onload=alert(1)>").valid).toBe(false);
+
+    // 2. PII bypass regressions
+    const dirty =
+      "आधार १२३४ ५६७८ ९०१२ और 1234  5678  9012 तथा 1234\n 5678\n 9012, " +
+      "मोबाइल ९८७६५४३२१०, फोन 987 654 3210, 987.654.3210, " +
+      "Voter ABC1234567, ABHA 12-3456-7890-1234, IFSC sbin0001234, " +
+      "Email ram.kumar@gmail.com, " +
+      "योजना DL-001 व IN-018, राशि ₹2,000, उम्र 62, वर्ष 2025-26, हेल्पलाइन 1930 व 18001801551 व 18601234567।";
+    const clean = scrubCitizenPII(dirty);
+
+    expect(clean).not.toContain("१२३४");
+    expect(clean).not.toContain("5678  9012");
+    expect(clean).not.toContain("९८७६५४३२१०");
+    expect(clean).not.toContain("987 654 3210");
+    expect(clean).not.toContain("987.654.3210");
+    expect(clean).not.toContain("ABC1234567");
+    expect(clean).not.toContain("12-3456-7890-1234");
+    expect(clean).not.toContain("sbin0001234");
+    expect(clean).not.toContain("ram.kumar@gmail.com");
+
+    // Strictly preserved non-PII facts & helplines
+    expect(clean).toContain("DL-001");
+    expect(clean).toContain("IN-018");
+    expect(clean).toContain("₹2,000");
+    expect(clean).toContain("62");
+    expect(clean).toContain("2025-26");
+    expect(clean).toContain("1930");
+    expect(clean).toContain("18001801551");
+    expect(clean).toContain("18601234567");
+
+    // 3. sanitizeDocExplanation blocks phishing URLs, dalal mobile phones & fees inside key_fields/action_items/form_guide_steps
+    const docClean = sanitizeDocExplanation(
+      {
+        document_type: "Notice",
+        summary: "Read notice cleanly.",
+        key_fields: [
+          { label: "Fee", value: "Registration Fee: ₹2,500 at +91 9876543210", importance: "critical" },
+        ],
+        action_items: [
+          { task: "Apply on https://evil-dalal.xyz/form or call 9876501234", urgency: "high" },
+        ],
+        form_guide_steps: [
+          {
+            step_number: 1,
+            box_title: "Agent link",
+            what_to_write: "Submit to http://fake-portal.com",
+            source_document: "Voter ABC1234567",
+            is_optional: false,
+          },
+        ],
+        warnings: [],
+        full_explanation: "Details verified on https://pmkisan.gov.in",
+      },
+      "en"
+    );
+
+    const serialized = JSON.stringify(docClean);
+    expect(serialized).not.toContain("9876543210");
+    expect(serialized).not.toContain("9876501234");
+    expect(serialized).not.toContain("evil-dalal.xyz");
+    expect(serialized).not.toContain("fake-portal.com");
+    expect(serialized).not.toContain("ABC1234567");
+    expect(serialized).toContain("pmkisan.gov.in");
+    expect(docClean.warnings[0]).toMatch(/Security Alert/i);
   });
 });

@@ -25,6 +25,15 @@ export function isValidProviderSecret(raw: string | undefined): boolean {
   return true;
 }
 
+/**
+ * Validates user-supplied Google AI Studio BYOK API key format strictly
+ * so sentinel or junk strings (e.g. "x", "dummy-key-for-test") cannot bypass limits.
+ */
+export function isValidByokGeminiKeyFormat(raw: string | undefined): boolean {
+  const clean = (raw || "").replace(/^["']|["']$/g, "").trim();
+  return isValidProviderSecret(clean) && /^AIzaSy[0-9A-Za-z_-]{25,50}$/.test(clean);
+}
+
 export function cleanJsonResponse(rawText: string): string {
   let cleaned = (rawText || "").trim();
   const firstBrace = cleaned.indexOf("{");
@@ -55,19 +64,32 @@ interface OpenAICompatRequest {
   messages: Array<{ role: "system" | "user"; content: ChatMessageContent }>;
   timeoutMs: number;
   useJsonMode?: boolean;
+  signal?: AbortSignal;
 }
 
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
-  timeoutMs: number
+  timeoutMs: number,
+  externalSignal?: AbortSignal
 ): Promise<Response> {
   const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...init, signal: controller.signal });
   } finally {
     clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
   }
 }
 
@@ -91,7 +113,8 @@ async function callOpenAICompatibleJson(req: OpenAICompatRequest): Promise<any |
       },
       body: JSON.stringify(bodyObj),
     },
-    req.timeoutMs
+    req.timeoutMs,
+    req.signal
   );
 
   if (!res.ok) {
@@ -137,6 +160,7 @@ export async function invokeZeroCardChatCascade(params: {
   systemInstruction: string;
   userPrompt: string;
   imageDataUrl?: string;
+  signal?: AbortSignal;
 }): Promise<{ data: any; provider: "cloudflare" | "groq" } | null> {
   const { hasCloudflare, cfAccountId, cfToken, hasGroq, groqKey } = getZeroCardProvidersConfig();
   if (!hasCloudflare && !hasGroq) return null;
@@ -173,6 +197,7 @@ export async function invokeZeroCardChatCascade(params: {
         messages,
         timeoutMs,
         useJsonMode: !isVision,
+        signal: params.signal,
       });
       if (parsed && typeof parsed === "object") {
         return { data: parsed, provider: "cloudflare" };
@@ -194,6 +219,7 @@ export async function invokeZeroCardChatCascade(params: {
         model: groqModel,
         messages,
         timeoutMs,
+        signal: params.signal,
       });
       if (parsed && typeof parsed === "object") {
         return { data: parsed, provider: "groq" };
@@ -212,7 +238,8 @@ export async function invokeZeroCardChatCascade(params: {
 export async function transcribeAudioViaZeroCard(
   cleanAudioBase64: string,
   mimeType: string,
-  language: "hi" | "en"
+  language: "hi" | "en",
+  signal?: AbortSignal
 ): Promise<string | null> {
   const { hasCloudflare, cfAccountId, cfToken, hasGroq, groqKey } = getZeroCardProvidersConfig();
   if (!hasCloudflare && !hasGroq) return null;
@@ -240,7 +267,8 @@ export async function transcribeAudioViaZeroCard(
           },
           body: binaryBytes as unknown as BodyInit,
         },
-        ZERO_CARD_MEDIA_TIMEOUT_MS
+        ZERO_CARD_MEDIA_TIMEOUT_MS,
+        signal
       );
       if (res.ok) {
         const json = await res.json();
@@ -271,7 +299,8 @@ export async function transcribeAudioViaZeroCard(
           },
           body: formData,
         },
-        ZERO_CARD_MEDIA_TIMEOUT_MS
+        ZERO_CARD_MEDIA_TIMEOUT_MS,
+        signal
       );
       if (res.ok) {
         const json = await res.json();

@@ -1,25 +1,34 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { isValidByokGeminiKeyFormat } from "@/lib/ai-providers";
+import { extractClientIp } from "@/lib/security";
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Rate limit shared API calls cleanly (bypass read-only catalog, health, and BYOK key users)
   if (pathname.startsWith("/api/")) {
+    // Strip any client-supplied internal rate-limit bypass header before handling
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.delete("x-loksaathi-ratelimited");
+
     const isReadOnlyCatalogOrHealth =
       pathname === "/api/health" ||
       (pathname === "/api/schemes" && request.method === "GET");
-    const hasCustomKey = !!request.headers.get("x-gemini-api-key")?.trim();
 
-    if (isReadOnlyCatalogOrHealth || hasCustomKey) {
-      return NextResponse.next();
+    const isByokCapableEndpoint =
+      pathname === "/api/voice-process" || pathname === "/api/doc-explain";
+    const hasValidatedByokFormat =
+      isByokCapableEndpoint &&
+      isValidByokGeminiKeyFormat(request.headers.get("x-gemini-api-key") || undefined);
+
+    if (isReadOnlyCatalogOrHealth || hasValidatedByokFormat) {
+      return NextResponse.next({
+        request: { headers: requestHeaders },
+      });
     }
 
-    const forwardedFor = request.headers.get("x-forwarded-for");
-    const realIp = request.headers.get("x-real-ip");
-    const ip = forwardedFor ? forwardedFor.split(",")[0].trim() : realIp || "127.0.0.1";
-
+    const ip = extractClientIp(request.headers);
     const { success, remaining } = await checkRateLimit(ip);
 
     if (!success) {
@@ -39,7 +48,6 @@ export async function middleware(request: NextRequest) {
       );
     }
 
-    const requestHeaders = new Headers(request.headers);
     requestHeaders.set("x-loksaathi-ratelimited", "1");
     const response = NextResponse.next({
       request: { headers: requestHeaders },
@@ -60,6 +68,6 @@ export const config = {
      * - favicon.ico, sitemap.xml, robots.txt (metadata files)
      * - sw.js, manifest.json, icons/ (PWA assets)
      */
-    "/((?!_next/static|_next/image|favicon.ico|sw.js|manifest.json|icons).*)",
+    "/((?!_next/static|_next/image|favicon.ico|sitemap.xml|robots.txt|sw.js|manifest.json|icons).*)",
   ],
 };

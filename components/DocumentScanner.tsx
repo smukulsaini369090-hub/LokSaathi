@@ -47,14 +47,18 @@ export function DocumentScanner({
   const [isDrawing, setIsDrawing] = useState(false);
   const [startPos, setStartPos] = useState<{ x: number; y: number } | null>(null);
   const [currentBox, setCurrentBox] = useState<RedactionBox | null>(null);
+  const [needsZeroMaskConfirm, setNeedsZeroMaskConfirm] = useState(false);
 
   const { speak, stop, isPlaying } = useSpeechSynthesis();
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imageObjRef = useRef<HTMLImageElement | null>(null);
+  const languageRef = useRef(language);
+  languageRef.current = language;
+  const inFlightRef = useRef(false);
 
-  // Load image onto canvas when imagePreviewUrl changes & clean up previous blob URLs on change/unmount
+  // Load image onto canvas when imagePreviewUrl changes & clean up previous blob URLs strictly on URL change/unmount
   useEffect(() => {
     if (!imagePreviewUrl) return;
     let cancelled = false;
@@ -67,8 +71,9 @@ export function DocumentScanner({
     };
     img.onerror = () => {
       if (cancelled) return;
+      const activeLang = languageRef.current;
       setError(
-        language === "hi"
+        activeLang === "hi"
           ? "चयनित फ़ाइल पढ़ी नहीं जा सकी। कृपया साफ फोटो (JPG/PNG) या स्क्रीनशॉट चुनें।"
           : "Selected file could not be loaded as an image. Please upload a clear JPG/PNG photo or screenshot."
       );
@@ -82,7 +87,7 @@ export function DocumentScanner({
         URL.revokeObjectURL(imagePreviewUrl);
       }
     };
-  }, [imagePreviewUrl, language]);
+  }, [imagePreviewUrl]);
 
   // Redraw canvas whenever masks change
   useEffect(() => {
@@ -97,13 +102,17 @@ export function DocumentScanner({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Set canvas dimensions based on image aspect ratio
+    // Set canvas dimensions based on image aspect ratio (avoid reallocating GPU backing store every drag frame)
     const displayWidth = Math.min(img.naturalWidth || 800, 800);
     const scale = displayWidth / (img.naturalWidth || 800);
     const displayHeight = Math.round((img.naturalHeight || 600) * scale);
 
-    canvas.width = displayWidth;
-    canvas.height = displayHeight;
+    if (canvas.width !== displayWidth || canvas.height !== displayHeight) {
+      canvas.width = displayWidth;
+      canvas.height = displayHeight;
+    } else {
+      ctx.clearRect(0, 0, displayWidth, displayHeight);
+    }
 
     // Draw base image
     ctx.drawImage(img, 0, 0, displayWidth, displayHeight);
@@ -111,19 +120,19 @@ export function DocumentScanner({
     // Draw all confirmed masks (solid black boxes)
     ctx.fillStyle = "#000000";
     for (const mask of masks) {
-      const rx = mask.x * displayWidth;
-      const ry = mask.y * displayHeight;
-      const rw = mask.width * displayWidth;
-      const rh = mask.height * displayHeight;
+      const rx = Math.floor(mask.x * displayWidth);
+      const ry = Math.floor(mask.y * displayHeight);
+      const rw = Math.ceil(mask.width * displayWidth);
+      const rh = Math.ceil(mask.height * displayHeight);
       ctx.fillRect(rx, ry, rw, rh);
     }
 
     // Draw active drawing box preview (semi-transparent black with border)
     if (currentBox) {
-      const rx = currentBox.x * displayWidth;
-      const ry = currentBox.y * displayHeight;
-      const rw = currentBox.width * displayWidth;
-      const rh = currentBox.height * displayHeight;
+      const rx = Math.floor(currentBox.x * displayWidth);
+      const ry = Math.floor(currentBox.y * displayHeight);
+      const rw = Math.ceil(currentBox.width * displayWidth);
+      const rh = Math.ceil(currentBox.height * displayHeight);
       ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
       ctx.fillRect(rx, ry, rw, rh);
       ctx.strokeStyle = "#fbbf24";
@@ -159,6 +168,7 @@ export function DocumentScanner({
   };
 
   const handlePointerDown = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
+    if ("touches" in e && e.touches.length > 1) return;
     const pos = getCanvasCoords(e);
     setIsDrawing(true);
     setStartPos(pos);
@@ -167,6 +177,7 @@ export function DocumentScanner({
 
   const handlePointerMove = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     if (!isDrawing || !startPos) return;
+    if ("touches" in e && e.touches.length > 1) return;
     const pos = getCanvasCoords(e);
     const x = Math.min(startPos.x, pos.x);
     const y = Math.min(startPos.y, pos.y);
@@ -178,8 +189,11 @@ export function DocumentScanner({
   const handlePointerUp = () => {
     if (!isDrawing) return;
     setIsDrawing(false);
-    if (currentBox && currentBox.width > 0.01 && currentBox.height > 0.01) {
+    const isThinHorizontal = currentBox && currentBox.width > 0.015 && currentBox.height > 0.003;
+    const isThinVertical = currentBox && currentBox.height > 0.015 && currentBox.width > 0.003;
+    if (currentBox && (isThinHorizontal || isThinVertical)) {
       setMasks((prev) => [...prev, currentBox]);
+      setNeedsZeroMaskConfirm(false);
     }
     setCurrentBox(null);
     setStartPos(null);
@@ -197,12 +211,39 @@ export function DocumentScanner({
     if (!file) return;
     setError(null);
     setResult(null);
+    setNeedsZeroMaskConfirm(false);
 
-    if (file.type && !file.type.startsWith("image/")) {
+    if (file.size === 0) {
       setError(
         language === "hi"
-          ? "कृपया फोटो (JPG/PNG) या PDF पेज का स्क्रीनशॉट चुनें। (अन्य फ़ाइल फ़ॉर्मेट अभी समर्थित नहीं हैं।)"
-          : "Please upload an image photo (JPG/PNG) or a screenshot of the PDF page."
+          ? "चयनित फ़ाइल खाली या खराब है। कृपया दूसरी फोटो चुनें।"
+          : "Selected file is empty or unreadable. Please choose another photo."
+      );
+      return;
+    }
+
+    if (file.size > 25 * 1024 * 1024) {
+      setError(
+        language === "hi"
+          ? "फ़ोटो बहुत बड़ी है (25 MB से अधिक)। कृपया सामान्य कैमरा फ़ोटो चुनें।"
+          : "Photo is too large (over 25 MB). Please choose a standard camera photo."
+      );
+      return;
+    }
+
+    const mime = (file.type || "").toLowerCase();
+    const isAllowedMime =
+      mime === "image/jpeg" ||
+      mime === "image/jpg" ||
+      mime === "image/png" ||
+      mime === "image/webp";
+    const isAllowedExt = /\.(jpe?g|png|webp)$/i.test(file.name || "");
+
+    if ((mime && !isAllowedMime) || (!mime && !isAllowedExt)) {
+      setError(
+        language === "hi"
+          ? "कृपया केवल JPG, PNG या WebP फ़ोटो (या PDF पेज का स्क्रीनशॉट) चुनें।"
+          : "Please upload a JPG, PNG, or WebP photo (or a screenshot of the PDF page)."
       );
       return;
     }
@@ -213,12 +254,22 @@ export function DocumentScanner({
     setImagePreviewUrl(url);
   };
 
-  const handleAnalyze = async () => {
-    if (!selectedFile) return;
+  const handleAnalyze = async (forceWithoutMasks = false) => {
+    if (!selectedFile || inFlightRef.current) return;
 
+    if (masks.length === 0 && !forceWithoutMasks) {
+      setNeedsZeroMaskConfirm(true);
+      return;
+    }
+
+    inFlightRef.current = true;
+    setNeedsZeroMaskConfirm(false);
     setError(null);
     setResult(null);
     setIsProcessing(true);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 45000);
 
     try {
       setProcessStep(
@@ -250,6 +301,7 @@ export function DocumentScanner({
           "Content-Type": "application/json",
           ...(storedKey ? { "x-gemini-api-key": storedKey } : {}),
         },
+        signal: controller.signal,
         body: JSON.stringify({
           image_base64: compressed.base64,
           language,
@@ -277,7 +329,9 @@ export function DocumentScanner({
       if (onResult) onResult(docData);
     } catch (err: any) {
       console.warn("Doc explain fallback message shown.");
+      const isTimeout = err?.name === "AbortError";
       const safeServerMessage =
+        !isTimeout &&
         typeof err?.message === "string" &&
         !err.message.includes("Failed to fetch") &&
         !err.message.includes("HTTP_") &&
@@ -287,11 +341,17 @@ export function DocumentScanner({
           : "";
       setError(
         safeServerMessage ||
-          (language === "hi"
+          (isTimeout
+            ? language === "hi"
+              ? "दस्तावेज़ जांचने में बहुत समय लग रहा है। कृपया कम भीड़ या बेहतर नेटवर्क में पुनः प्रयास करें।"
+              : "Document analysis timed out. Please try again on a steadier connection."
+            : language === "hi"
             ? "दस्तावेज़ अभी स्पष्ट नहीं पढ़ा जा सका। कृपया इंटरनेट जांचें या बेहतर रोशनी में दोबारा फोटो लें।"
             : "Could not analyze document right now. Please check connection or take a clearer photo in bright light.")
       );
     } finally {
+      clearTimeout(timeoutId);
+      inFlightRef.current = false;
       setIsProcessing(false);
       setProcessStep("");
     }
@@ -316,9 +376,11 @@ export function DocumentScanner({
 
   const handleReset = () => {
     stop();
+    inFlightRef.current = false;
     setSelectedFile(null);
     setImagePreviewUrl(null);
     setMasks([]);
+    setNeedsZeroMaskConfirm(false);
     setResult(null);
     setError(null);
     if (cameraInputRef.current) cameraInputRef.current.value = "";
@@ -537,11 +599,34 @@ export function DocumentScanner({
             </button>
           </div>
 
+          {/* Calm Zero-Mask Confirmation Prompt */}
+          {needsZeroMaskConfirm && masks.length === 0 && (
+            <div
+              role="alert"
+              className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+            >
+              <p className="font-medium mb-3">
+                {language === "hi"
+                  ? "कोई हिस्सा बिना छुपाए (Black out किए बिना) भेजा जा रहा है। बेहतर सुरक्षा के लिए पहले उंगली से आधार/फ़ोन नंबर ढकें, या नीचे से आगे बढ़ें।"
+                  : "No personal details have been blacked out yet. Drag over Aadhaar or phone numbers first for extra privacy, or continue below."}
+              </p>
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={() => handleAnalyze(true)}
+                className="min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-semibold transition-colors disabled:opacity-50"
+              >
+                {language === "hi" ? "बिना छुपाए आगे बढ़ें" : "Proceed Without Redacting"}
+              </button>
+            </div>
+          )}
+
           {/* Primary Action Button */}
           <button
             type="button"
-            onClick={handleAnalyze}
-            className={`w-full py-4 px-6 rounded-2xl font-bold text-white shadow-lg transition-all active:scale-[0.98] flex items-center justify-center gap-2 ${
+            disabled={isProcessing}
+            onClick={() => handleAnalyze(false)}
+            className={`min-h-[44px] w-full py-4 px-6 rounded-2xl font-bold text-white shadow-lg transition-all active:scale-[0.98] disabled:opacity-50 flex items-center justify-center gap-2 ${
               mode === "form_guide"
                 ? "bg-emerald-600 hover:bg-emerald-700 shadow-emerald-200"
                 : "bg-blue-600 hover:bg-blue-700 shadow-blue-200"

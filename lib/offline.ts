@@ -72,3 +72,34 @@ export async function clearAllSchemes(): Promise<void> {
     console.error("Error clearing saved schemes:", err);
   }
 }
+
+export async function deleteOfflineDatabase(): Promise<void> {
+  if (dbPromise) {
+    try {
+      const db = await dbPromise;
+      db.close();
+    } catch {}
+    dbPromise = null;
+  }
+
+  if (typeof indexedDB === "undefined") return;
+
+  await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    };
+    try {
+      const req = indexedDB.deleteDatabase(DB_NAME);
+      req.onsuccess = finish;
+      req.onerror = finish;
+      req.onblocked = finish;
+      setTimeout(finish, 400);
+    } catch {
+      finish();
+    }
+  });
+}

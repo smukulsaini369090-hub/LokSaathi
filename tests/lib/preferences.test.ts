@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import "fake-indexeddb/auto";
 import {
   PREFERENCES_STORAGE_KEY,
   getDefaultPreferences,
@@ -44,11 +45,25 @@ describe("Preferences & Permissions Store (lib/preferences.ts)", () => {
     expect(afterReset.offline_tts).toBe("unset");
   });
 
-  it("eraseAllLocalUserData removes citizen profile, preferences, receipt checklists, and onboarding keys", async () => {
+  it("eraseAllLocalUserData removes citizen profile, preferences, receipt checklists, onboarding keys, CacheStorage, and loksaathi-db", async () => {
     localStorage.setItem("loksaathi_user_profile", JSON.stringify({ state: "delhi", age: 30 }));
     localStorage.setItem("loksaathi_receipt_ack_pm-kisan", JSON.stringify({ gotReceipt: true }));
     localStorage.setItem("loksaathi_onboarding_v1_done", "true");
     savePreferenceUpdate({ mic: "allowed" });
+
+    const deletedCaches: string[] = [];
+    const origCaches = (globalThis as any).caches;
+    Object.defineProperty(globalThis, "caches", {
+      configurable: true,
+      value: {
+        keys: vi.fn(async () => ["schemes-catalog-cache", "pages"]),
+        delete: vi.fn(async (k: string) => {
+          deletedCaches.push(k);
+          return true;
+        }),
+      },
+    });
+    const deleteDbSpy = vi.spyOn(indexedDB, "deleteDatabase");
 
     await eraseAllLocalUserData();
 
@@ -56,6 +71,10 @@ describe("Preferences & Permissions Store (lib/preferences.ts)", () => {
     expect(localStorage.getItem("loksaathi_receipt_ack_pm-kisan")).toBeNull();
     expect(localStorage.getItem("loksaathi_onboarding_v1_done")).toBeNull();
     expect(localStorage.getItem(PREFERENCES_STORAGE_KEY)).toBeNull();
+    expect(deletedCaches).toEqual(["schemes-catalog-cache", "pages"]);
+    expect(deleteDbSpy).toHaveBeenCalledWith("loksaathi-db");
+
+    Object.defineProperty(globalThis, "caches", { configurable: true, value: origCaches });
   });
 
   it("handles missing or denied browser media/geolocation APIs gracefully without throwing", async () => {

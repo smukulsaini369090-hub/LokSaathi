@@ -220,7 +220,68 @@ describe("POST /api/doc-explain", () => {
       "data:image/jpeg;base64,blankformimage",
       "hi",
       undefined,
-      "form_guide"
+      "form_guide",
+      expect.anything()
     );
+  });
+
+  it("scrubs PII across all fields before caching, rejects non-data-URI images, and NEVER caches parse/AI failures", async () => {
+    const { checkRateLimit } = await import("@/lib/rate-limit");
+    vi.mocked(checkRateLimit).mockResolvedValue({ success: true, remaining: 18 });
+
+    const docCache = await import("@/lib/doc-cache");
+    const setCacheSpy = vi.spyOn(docCache, "setCachedDocExplanation");
+
+    const { explainDocument } = await import("@/lib/gemini");
+    // 1. Parse failure throws -> returned 200 fallback, MUST NOT write to Redis cache
+    vi.mocked(explainDocument).mockRejectedValueOnce(new Error("DOC_EXPLANATION_PARSE_FAILED"));
+    const failReq = new NextRequest("http://localhost/api/doc-explain", {
+      method: "POST",
+      body: JSON.stringify({
+        image_base64: "data:image/jpeg;base64,garbledimagebytes123",
+        language: "en",
+      }),
+      headers: { "content-type": "application/json", "x-forwarded-for": "1.2.3.4" },
+    });
+    const failRes = await POST(failReq);
+    expect(failRes.status).toBe(200);
+    expect(setCacheSpy).not.toHaveBeenCalled();
+
+    // 2. Arbitrary string without data:image/*;base64, header rejected 400
+    const badReq = new NextRequest("http://localhost/api/doc-explain", {
+      method: "POST",
+      body: JSON.stringify({ image_base64: "not-a-valid-image-uri-at-all", language: "en" }),
+      headers: { "content-type": "application/json", "x-forwarded-for": "1.2.3.4" },
+    });
+    const badRes = await POST(badReq);
+    expect(badRes.status).toBe(400);
+
+    // 3. PII returned in key_fields/action_items must be scrubbed BEFORE setCachedDocExplanation
+    vi.mocked(explainDocument).mockResolvedValueOnce({
+      document_type: "Notice",
+      summary: "Citizen ram@gmail.com with Aadhaar 1234 5678 9012",
+      key_fields: [{ label: "Phone", value: "987 654 3210", importance: "critical" }],
+      action_items: [{ task: "Check Voter ABC1234567", urgency: "high" }],
+      warnings: [],
+      full_explanation: "Details checked.",
+    });
+    const piiReq = new NextRequest("http://localhost/api/doc-explain", {
+      method: "POST",
+      body: JSON.stringify({
+        image_base64: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAE=",
+        language: "en",
+      }),
+      headers: { "content-type": "application/json", "x-forwarded-for": "1.2.3.4" },
+    });
+    const piiRes = await POST(piiReq);
+    expect(piiRes.status).toBe(200);
+    const body = await piiRes.json();
+    const rawOut = JSON.stringify(body);
+    expect(rawOut).not.toContain("1234 5678 9012");
+    expect(rawOut).not.toContain("987 654 3210");
+    expect(rawOut).not.toContain("ram@gmail.com");
+    expect(rawOut).not.toContain("ABC1234567");
+    expect(setCacheSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(setCacheSpy.mock.calls[0][3])).not.toContain("1234 5678 9012");
   });
 });

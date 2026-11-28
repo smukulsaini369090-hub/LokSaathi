@@ -3,7 +3,7 @@
  * Versioned localStorage schema with SSR safety, corrupt-JSON recovery,
  * passive capability detection, and explicit user-initiated permission prompts.
  */
-import { clearAllSchemes } from "@/lib/offline";
+import { clearAllSchemes, deleteOfflineDatabase } from "@/lib/offline";
 import { clearStoredUserProfile } from "@/lib/storage";
 import { clearStoredApiKey } from "@/lib/client-api-key";
 
@@ -157,12 +157,21 @@ export async function eraseAllLocalUserData(): Promise<void> {
       window.dispatchEvent(
         new CustomEvent(PREFERENCES_UPDATED_EVENT, { detail: getDefaultPreferences() })
       );
+      window.dispatchEvent(new Event("loksaathi_data_erased"));
+    } catch {}
+  }
+
+  if (typeof caches !== "undefined") {
+    try {
+      const cacheNames = await caches.keys();
+      await Promise.all(cacheNames.map((name) => caches.delete(name)));
     } catch {}
   }
 
   if (typeof indexedDB !== "undefined") {
     try {
       await clearAllSchemes();
+      await deleteOfflineDatabase();
     } catch {}
   }
 }

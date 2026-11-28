@@ -1,6 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { extractClientIp, validateApiPostRequest } from "@/lib/security";
 
 export async function POST(request: NextRequest) {
+  const postGuard = validateApiPostRequest(request, 16_384);
+  if (!postGuard.ok) {
+    return NextResponse.json({ valid: false, error: postGuard.error }, { status: postGuard.status });
+  }
+
+  if (request.headers.get("x-loksaathi-ratelimited") !== "1") {
+    const ip = extractClientIp(request.headers);
+    const rateLimitResult = await checkRateLimit(ip);
+    if (!rateLimitResult.success) {
+      return NextResponse.json(
+        {
+          valid: false,
+          error: "rate_limit_exceeded",
+          message_hi: "थोड़ी देर बाद कोशिश करें",
+          message_en: "Too many requests. Please try again shortly.",
+        },
+        { status: 429, headers: { "Retry-After": "3600", "X-RateLimit-Remaining": "0" } }
+      );
+    }
+  }
+
   let body: any;
   try {
     body = await request.json();

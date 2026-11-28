@@ -26,6 +26,12 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
         setLanguageState(saved);
       }
     } catch {}
+
+    const handleErasure = () => {
+      setLanguageState("hi");
+    };
+    window.addEventListener("loksaathi_data_erased", handleErasure);
+    return () => window.removeEventListener("loksaathi_data_erased", handleErasure);
   }, []);
 
   useEffect(() => {

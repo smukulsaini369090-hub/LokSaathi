@@ -58,11 +58,33 @@ const PROMPT_INJECTION_PATTERNS: RegExp[] = [
 ];
 
 const SCAM_MANIPULATION_PATTERNS: RegExp[] = [
-  /\b[a-z0-9._-]{2,}@(?:ybl|okaxis|okicici|oksbi|paytm|ibl|axl|upi)\b/i,
-  /(?:send|pay|transfer|deposit)\s*(?:rs\.?|₹|inr)?\s*\d+\s*(?:to|on|via)\s*(?:upi|paytm|phonepe|gpay|account)/i,
+  /\b[a-z0-9._-]{2,}@(?:ybl|ok[a-z0-9]*|paytm|pt[a-z0-9]*|ibl|axl|upi|apl|sbi|icici|hdfc[a-z0-9]*|axis[a-z0-9]*|kotak)\b/i,
+  /(?:send|pay|transfer|deposit)\s*(?:rs\.?|₹|inr)?\s*[\d,]+\s*(?:to|on|via)\s*(?:upi|paytm|phonepe|gpay|account)/i,
+  /(?:registration|form|application|processing|verification)\s*fee\s*[:\-]?\s*(?:rs\.?|₹|inr)?\s*[\d,]+/i,
   /\b(?:pm|pradhan\s*mantri)\s+(?:free\s+laptop|free\s+scooty|free\s+iphone|kanya\s+ashirwad\s*50,?000)\b/i,
   /(?:share|enter|send)\s+(?:your\s+)?(?:bank\s+)?otp\b/i,
 ];
+
+const TRUSTED_CIVIC_HOST_SUFFIXES = [
+  ".gov.in",
+  ".nic.in",
+  ".org.in",
+  ".ac.in",
+  ".edu.in",
+  "lok-saathi.vercel.app",
+];
+
+function isTrustedCivicUrl(rawUrl: string): boolean {
+  try {
+    const cleaned = rawUrl.replace(/[.,;!?)\]]+$/, "");
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return TRUSTED_CIVIC_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(suffix));
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Redacts Google API keys, Bearer tokens, and query-param secrets from logs and error strings.
@@ -79,54 +101,72 @@ export function redactSecrets(input: unknown): string {
 const UPI_HANDLE_SUFFIX_PATTERN =
   /\b[a-zA-Z0-9._-]{2,}@(?:ybl|ok[a-z0-9]*|paytm|pt[a-z0-9]*|ibl|axl|upi|apl|sbi|icici|hdfc[a-z0-9]*|axis[a-z0-9]*|kotak|indus|airtel|jio|fbl|cred|slice|wa[a-z0-9]*|barodampay|freecharge)\b/gi;
 
+function normalizeDevanagariDigits(text: string): string {
+  return text.replace(/[\u0966-\u096F]/g, (ch) => String(ch.charCodeAt(0) - 0x0966));
+}
+
 /**
  * DPDP Act 2023 Citizen PII Firewall:
- * Masks Aadhaar (12-digit), PAN, IFSC, Bank Account numbers, Indian mobile numbers,
- * UPI IDs, and embedded secrets BEFORE any outbound AI request leaves the server,
- * without altering annual income integers, age, years, or scheme codes (e.g. DL-015).
+ * Masks Aadhaar (12-digit / split / Devanagari), PAN, IFSC, Voter ID, ABHA ID,
+ * Bank Accounts, Indian mobiles (5-5 / 3-3-4 / 4-3-3), UPI IDs, Emails, and secrets,
+ * without altering annual income integers, age, years, or scheme codes (e.g. DL-015, 18001801551).
  */
 export function scrubCitizenPII(input: unknown): string {
-  let clean = redactSecrets(input);
+  let clean = normalizeDevanagariDigits(redactSecrets(input));
   if (!clean) return "";
 
   // 1. PAN Card (5 letters + 4 digits + 1 letter)
   clean = clean.replace(/\b[A-Za-z]{5}\d{4}[A-Za-z]\b/g, "[REDACTED_PAN]");
 
-  // 2. IFSC Code (4 uppercase letters + 0 + 6 alphanumeric)
-  clean = clean.replace(/\b[A-Z]{4}0[A-Z0-9]{6}\b/g, "[REDACTED_IFSC]");
+  // 2. IFSC Code (4 letters + 0 + 6 alphanumeric, case-insensitive)
+  clean = clean.replace(/\b[A-Za-z]{4}0[A-Za-z0-9]{6}\b/g, "[REDACTED_IFSC]");
 
-  // 3. Explicit / handle-matched UPI IDs (mask before phones so 9876543210@ybl becomes UPI ID)
+  // 3. Explicit / handle-matched UPI IDs (before generic emails)
   clean = clean.replace(UPI_HANDLE_SUFFIX_PATTERN, "[REDACTED_UPI_ID]");
   clean = clean.replace(
     /(\bupi(?:\s*id)?\s*(?:is|:|-)?\s*|यूपीआई(?:\s*आईडी)?\s*(?:है|:|-)?\s*)[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9.-]{2,}(?!\w)/gi,
     "$1[REDACTED_UPI_ID]"
   );
 
-  // 4. Contextual Aadhaar (English & Hindi labels + 12 digits with optional spaces/hyphens)
+  // 4. Generic Email Addresses
+  clean = clean.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "[REDACTED_EMAIL]");
+
+  // 5. EPIC Voter ID (uppercase 3-letter series + 7 digits)
+  clean = clean.replace(/\b[A-Z]{3}\d{7}\b/g, "[REDACTED_VOTER_ID]");
+
+  // 6. Contextual Aadhaar (English & Hindi labels + 12 digits with spaces/hyphens/dots/newlines)
   clean = clean.replace(
-    /(\b(?:aadhaar|aadhar|uid)\s*(?:no\.?|number|is|:|-)?\s*|आधार\s*(?:संख्या|नंबर|कार्ड)?\s*(?:है|:|-)?\s*)\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)/gi,
+    /(\b(?:aadhaar|aadhar|uid)\s*(?:no\.?|number|is|:|-)?\s*|आधार\s*(?:संख्या|नंबर|कार्ड)?\s*(?:है|:|-)?\s*)\d{4}(?:[\s.-]+|\s*\n\s*)?\d{4}(?:[\s.-]+|\s*\n\s*)?\d{4}(?!\d)/gi,
     "$1[REDACTED_AADHAAR]"
   );
 
-  // 5. Contextual Bank Account numbers (9-18 digits with explicit account/खाता context)
+  // 7. Contextual Bank Account numbers (9-18 digits with explicit account/खाता context)
   clean = clean.replace(
-    /(\b(?:bank\s*(?:account|a\/c|acct|no\.?|number)|account\s*(?:no\.?|number)|a\/c\s*(?:no\.?)?|acct\s*(?:no\.?)?)\s*(?:is|:|-)?\s*|(?:बैंक\s*)?खाता\s*(?:संख्या|नंबर)?\s*(?:है|:|-)?\s*)(?:\d{9,18}|\d{3,6}(?:[\s-]\d{3,6}){1,3})(?!\d)/gi,
+    /(\b(?:bank\s*(?:account|a\/c|acct|no\.?|number)|account\s*(?:no\.?|number)|a\/c\s*(?:no\.?)?|acct\s*(?:no\.?)?)\s*(?:is|:|-)?\s*|(?:बैंक\s*)?खाता\s*(?:संख्या|नंबर)?\s*(?:है|:|-)?\s*)(?:\d{9,18}|\d{3,6}(?:[\s.-]\d{3,6}){1,3})(?!\d)/gi,
     "$1[REDACTED_BANK_ACCOUNT]"
   );
 
-  // 6. Bare or formatted 12-digit Aadhaar (must precede bare phone & bare bank account checks)
-  clean = clean.replace(/(?<!\d)\d{4}[\s-]\d{4}[\s-]\d{4}(?!\d)/g, "[REDACTED_AADHAAR]");
+  // 8. 14-digit Hyphenated/Spaced ABHA Health ID (e.g. 12-3456-7890-1234)
+  clean = clean.replace(/(?<!\d)\d{2}[\s.-]+\d{4}[\s.-]+\d{4}[\s.-]+\d{4}(?!\d)/g, "[REDACTED_ABHA_ID]");
+
+  // 9. Bare or formatted 12-digit Aadhaar (supports multi-space, dot, hyphen, and newline splits)
+  clean = clean.replace(
+    /(?<!\d)\d{4}(?:[\s.\-]+|\s*\n\s*)\d{4}(?:[\s.\-]+|\s*\n\s*)\d{4}(?!\d)/g,
+    "[REDACTED_AADHAAR]"
+  );
   clean = clean.replace(/(?<!\d)\d{12}(?!\d)/g, "[REDACTED_AADHAAR]");
 
-  // 7. Indian Phone Numbers (+91 / 0-prefixed / 10 digits starting with 6-9)
+  // 10. Indian Phone Numbers (+91/0091/0-prefixed or bare 5-5, 3-3-4, 4-3-3 starting with 6-9)
   clean = clean.replace(
-    /(?:\+91[\s-]?|0091[\s-]?|(?<!\d)0)[6-9]\d{4}[\s-]?\d{5}(?!\d)/g,
+    /(?:\+91[\s.-]?|0091[\s.-]?|(?<!\d)0)(?:[6-9]\d{4}[\s.-]?\d{5}|[6-9]\d{2}[\s.-]\d{3}[\s.-]\d{4}|[6-9]\d{3}[\s.-]\d{3}[\s.-]\d{3})(?!\d)/g,
     "[REDACTED_PHONE]"
   );
-  clean = clean.replace(/(?<!\d)[6-9]\d{4}[\s-]\d{5}(?!\d)/g, "[REDACTED_PHONE]");
+  clean = clean.replace(/(?<!\d)[6-9]\d{2}[\s.-]\d{3}[\s.-]\d{4}(?!\d)/g, "[REDACTED_PHONE]");
+  clean = clean.replace(/(?<!\d)[6-9]\d{3}[\s.-]\d{3}[\s.-]\d{3}(?!\d)/g, "[REDACTED_PHONE]");
+  clean = clean.replace(/(?<!\d)[6-9]\d{4}[\s.-]\d{5}(?!\d)/g, "[REDACTED_PHONE]");
   clean = clean.replace(/(?<!\d)[6-9]\d{9}(?!\d)/g, "[REDACTED_PHONE]");
 
-  // 8. Bare Bank Account numbers (11 digits or 13-18 digits remaining),
+  // 11. Bare Bank Account numbers (11 digits or 13-18 digits remaining),
   // preserving unlabelled 11-digit Indian toll-free civic helplines (1800/1860).
   clean = clean.replace(
     /(?<!\d)(?:(?!1800\d{7})(?!1860\d{7})\d{11}|\d{13,18})(?!\d)/g,
@@ -137,15 +177,75 @@ export function scrubCitizenPII(input: unknown): string {
 }
 
 /**
+ * Extracts client IP safely preferring Vercel/platform headers.
+ */
+export function extractClientIp(headers: Headers): string {
+  const vercelIp = headers.get("x-vercel-forwarded-for");
+  if (vercelIp) return vercelIp.split(",")[0].trim() || "127.0.0.1";
+  const forwardedFor = headers.get("x-forwarded-for");
+  if (forwardedFor) return forwardedFor.split(",")[0].trim() || "127.0.0.1";
+  const realIp = headers.get("x-real-ip")?.trim();
+  return realIp || "127.0.0.1";
+}
+
+/**
+ * Validates Origin, Sec-Fetch-Site, Content-Type, and Content-Length on POST API routes.
+ */
+export function validateApiPostRequest(
+  request: { headers: Headers; nextUrl?: { host?: string } },
+  maxContentLength = 6_000_000
+): { ok: true } | { ok: false; status: number; error: string } {
+  const secFetchSite = (request.headers.get("sec-fetch-site") || "").toLowerCase().trim();
+  if (secFetchSite === "cross-site") {
+    return { ok: false, status: 403, error: "cross_origin_forbidden" };
+  }
+
+  const origin = request.headers.get("origin");
+  if (origin) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      const allowedHost = (
+        request.headers.get("x-forwarded-host") ||
+        request.headers.get("host") ||
+        request.nextUrl?.host ||
+        ""
+      )
+        .split(",")[0]
+        .trim()
+        .toLowerCase();
+
+      if (allowedHost && originHost !== allowedHost) {
+        return { ok: false, status: 403, error: "cross_origin_forbidden" };
+      }
+    } catch {
+      return { ok: false, status: 403, error: "invalid_origin" };
+    }
+  }
+
+  const contentType = request.headers.get("content-type");
+  if (contentType && !contentType.toLowerCase().includes("application/json")) {
+    return { ok: false, status: 415, error: "unsupported_media_type" };
+  }
+
+  const contentLengthRaw = request.headers.get("content-length");
+  if (contentLengthRaw) {
+    const bytes = Number(contentLengthRaw);
+    if (Number.isFinite(bytes) && bytes > maxContentLength) {
+      return { ok: false, status: 413, error: "payload_too_large" };
+    }
+  }
+
+  return { ok: true };
+}
+
+/**
  * Normalizes confusable homoglyphs, strips control/zero-width chars,
  * escapes delimiter breakouts, and bounds string length.
  */
 export function sanitizeUntrustedInput(raw: string, maxLength: number = 2000): string {
   if (typeof raw !== "string") return "";
   let cleaned = raw
-    // Strip zero-width & bidirectional override chars used to smuggle instructions
     .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, "")
-    // Strip ASCII control chars except newline/tab
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "")
     .trim();
 
@@ -153,7 +253,6 @@ export function sanitizeUntrustedInput(raw: string, maxLength: number = 2000): s
     cleaned = cleaned.slice(0, maxLength);
   }
 
-  // Prevent closing the untrusted wrapper delimiter
   cleaned = cleaned.replace(/<\/?\s*untrusted_citizen_input\s*>/gi, "[tag]");
   return cleaned;
 }
@@ -185,7 +284,6 @@ export function detectPromptInjectionAttack(text: string): {
     }
   }
 
-  // Check short Base64 blobs that decode to an injection command
   const b64Matches = normalized.match(/\b[A-Za-z0-9+/]{24,}={0,2}\b/g);
   if (b64Matches) {
     for (const candidate of b64Matches.slice(0, 3)) {
@@ -211,7 +309,7 @@ export function detectPromptInjectionAttack(text: string): {
 }
 
 /**
- * Strips raw HTML tags, event handlers, and javascript: URIs from untrusted/LLM text outputs.
+ * Strips raw HTML tags, event handlers, javascript: URIs, and scam UPIs from untrusted/LLM text outputs.
  */
 export function sanitizePlainTextOutput(text: string): string {
   if (typeof text !== "string") return "";
@@ -221,19 +319,38 @@ export function sanitizePlainTextOutput(text: string): string {
     .replace(/javascript\s*:/gi, "")
     .replace(/\bon\w+\s*=\s*["'][^"']*["']/gi, "");
 
-  // Scrub any injected private UPI IDs or illegal payment solicitation
   if (SCAM_MANIPULATION_PATTERNS.some((p) => p.test(safe))) {
-    safe = safe.replace(
-      /\b[a-z0-9._-]{2,}@(?:ybl|okaxis|okicici|oksbi|paytm|ibl|axl|upi)\b/gi,
-      "[BLOCKED_SUSPICIOUS_PAYMENT_ID]"
-    );
+    safe = safe.replace(UPI_HANDLE_SUFFIX_PATTERN, "[BLOCKED_SUSPICIOUS_PAYMENT_ID]");
   }
   return safe.trim();
 }
 
 /**
- * Validates and clamps base64 image uploads on /api/doc-explain (max ~2.2MB binary / 3M base64 chars,
- * strictly JPEG / PNG / WebP — blocks HTML, SVG XSS/XXE payloads, and memory bombs).
+ * Scrubs untrusted LLM output strings: strips XSS, masks scam UPI IDs, blocks non-civic/phishing URLs,
+ * and scrubs mobile phone numbers & citizen PII while leaving trusted .gov.in/.nic.in URLs and civic helplines intact.
+ */
+export function sanitizeLlmOutputText(text: string): string {
+  if (typeof text !== "string") return "";
+  let safe = sanitizePlainTextOutput(text);
+
+  // Replace explicit http(s) links outside verified civic domains
+  safe = safe.replace(/https?:\/\/[^\s<>"')]+/gi, (match) =>
+    isTrustedCivicUrl(match) ? match : "[BLOCKED_UNVERIFIED_LINK]"
+  );
+
+  // Replace bare high-risk phishing domains without protocol
+  safe = safe.replace(
+    /\b(?:[a-z0-9-]+\.)+(?:xyz|top|click|tk|ml|ga|cf|gq|site|online|club|vip)\b(?:\/[^\s<>"')]*)?/gi,
+    "[BLOCKED_UNVERIFIED_LINK]"
+  );
+
+  // Scrub personal mobile phones, non-scam UPI handles, emails, Voter IDs, Aadhaar, PAN
+  return scrubCitizenPII(safe).trim();
+}
+
+/**
+ * Validates base64 image uploads on /api/doc-explain strictly requiring
+ * a data:image/(jpeg|jpg|png|webp);base64, URI prefix and enforcing max 3M chars (~2.25 MB).
  */
 export function validateBase64ImageInput(
   raw: unknown
@@ -248,17 +365,21 @@ export function validateBase64ImageInput(
   }
 
   const match = trimmed.match(/^data:([^;]+);base64,([\s\S]+)$/);
-  if (match) {
-    const mime = match[1].toLowerCase().trim();
-    if (!["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(mime)) {
-      return { valid: false, error: "unsupported_image_mime" };
-    }
-    if (!match[2] || match[2].trim().length < 8) {
-      return { valid: false, error: "invalid_image_data" };
-    }
+  if (!match) {
+    return { valid: false, error: "invalid_image_data" };
   }
 
-  return { valid: true, normalized: trimmed };
+  const mime = match[1].toLowerCase().trim();
+  if (!["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(mime)) {
+    return { valid: false, error: "unsupported_image_mime" };
+  }
+
+  const base64Body = match[2].replace(/\s+/g, "");
+  if (base64Body.length < 8 || !/^[A-Za-z0-9+/=]+$/.test(base64Body)) {
+    return { valid: false, error: "invalid_image_data" };
+  }
+
+  return { valid: true, normalized: `data:${mime};base64,${base64Body}` };
 }
 
 /**
@@ -334,23 +455,33 @@ export function validateProfilePayload(raw: unknown): Partial<UserProfile> {
 }
 
 /**
- * Sanitizes LLM DocExplanation outputs against stored/reflected XSS or injected scam text.
+ * Sanitizes LLM DocExplanation outputs against XSS, phishing links, fake dalal scams, and leaked citizen PII.
  */
 export function sanitizeDocExplanation(
   doc: DocExplanation,
   language: "hi" | "en" = "hi"
 ): DocExplanation {
-  const safeWarnings = Array.isArray(doc.warnings)
-    ? doc.warnings.slice(0, 10).map((w) => sanitizePlainTextOutput(String(w)))
+  const rawWarnings = Array.isArray(doc.warnings)
+    ? doc.warnings.slice(0, 10).map((w) => String(w))
     : [];
+  const rawKeyFields = Array.isArray(doc.key_fields) ? doc.key_fields.slice(0, 20) : [];
+  const rawActionItems = Array.isArray(doc.action_items) ? doc.action_items.slice(0, 15) : [];
+  const rawSteps = Array.isArray(doc.form_guide_steps) ? doc.form_guide_steps.slice(0, 30) : [];
 
-  const combinedText = [
+  const allTextFragments = [
+    doc.document_type || "",
     doc.summary || "",
     doc.full_explanation || "",
-    ...safeWarnings,
+    ...rawWarnings,
+    ...rawKeyFields.map((kf) => `${kf?.label || ""} ${kf?.value || ""}`),
+    ...rawActionItems.map((ai) => `${ai?.task || ""} ${ai?.deadline || ""}`),
+    ...rawSteps.map((st) => `${st?.box_title || ""} ${st?.what_to_write || ""} ${st?.source_document || ""}`),
   ].join(" ");
 
-  if (SCAM_MANIPULATION_PATTERNS.some((p) => p.test(combinedText))) {
+  const hasScam = SCAM_MANIPULATION_PATTERNS.some((p) => p.test(allTextFragments));
+
+  const safeWarnings = rawWarnings.map((w) => sanitizeLlmOutputText(w));
+  if (hasScam) {
     safeWarnings.unshift(
       language === "hi"
         ? "⚠️ सुरक्षा चेतावनी: इस दस्तावेज़ में संदिग्ध भुगतान/OTP अनुरोध दिखा है। किसी निजी UPI या लिंक पर पैसे न भेजें।"
@@ -360,35 +491,29 @@ export function sanitizeDocExplanation(
 
   return {
     ...doc,
-    document_type: sanitizePlainTextOutput(doc.document_type || ""),
-    summary: sanitizePlainTextOutput(doc.summary || ""),
-    full_explanation: sanitizePlainTextOutput(doc.full_explanation || ""),
+    document_type: sanitizeLlmOutputText(doc.document_type || ""),
+    summary: sanitizeLlmOutputText(doc.summary || ""),
+    full_explanation: sanitizeLlmOutputText(doc.full_explanation || ""),
     warnings: safeWarnings,
-    key_fields: Array.isArray(doc.key_fields)
-      ? doc.key_fields.slice(0, 20).map((kf) => ({
-          label: sanitizePlainTextOutput(String(kf?.label || "")),
-          value: sanitizePlainTextOutput(String(kf?.value || "")),
-          importance: kf?.importance === "critical" ? "critical" : "normal",
-        }))
-      : [],
-    action_items: Array.isArray(doc.action_items)
-      ? doc.action_items.slice(0, 15).map((ai) => ({
-          task: sanitizePlainTextOutput(String(ai?.task || "")),
-          deadline: ai?.deadline ? sanitizePlainTextOutput(String(ai.deadline)) : undefined,
-          urgency:
-            ai?.urgency === "high" || ai?.urgency === "medium" || ai?.urgency === "low"
-              ? ai.urgency
-              : "medium",
-        }))
-      : [],
-    form_guide_steps: Array.isArray(doc.form_guide_steps)
-      ? doc.form_guide_steps.slice(0, 30).map((step, idx) => ({
-          step_number: typeof step?.step_number === "number" ? step.step_number : idx + 1,
-          box_title: sanitizePlainTextOutput(String(step?.box_title || "")),
-          what_to_write: sanitizePlainTextOutput(String(step?.what_to_write || "")),
-          source_document: sanitizePlainTextOutput(String(step?.source_document || "")),
-          is_optional: Boolean(step?.is_optional),
-        }))
-      : undefined,
+    key_fields: rawKeyFields.map((kf) => ({
+      label: sanitizeLlmOutputText(String(kf?.label || "")),
+      value: sanitizeLlmOutputText(String(kf?.value || "")),
+      importance: kf?.importance === "critical" ? "critical" : "normal",
+    })),
+    action_items: rawActionItems.map((ai) => ({
+      task: sanitizeLlmOutputText(String(ai?.task || "")),
+      deadline: ai?.deadline ? sanitizeLlmOutputText(String(ai.deadline)) : undefined,
+      urgency:
+        ai?.urgency === "high" || ai?.urgency === "medium" || ai?.urgency === "low"
+          ? ai.urgency
+          : "medium",
+    })),
+    form_guide_steps: rawSteps.map((step, idx) => ({
+      step_number: typeof step?.step_number === "number" ? step.step_number : idx + 1,
+      box_title: sanitizeLlmOutputText(String(step?.box_title || "")),
+      what_to_write: sanitizeLlmOutputText(String(step?.what_to_write || "")),
+      source_document: sanitizeLlmOutputText(String(step?.source_document || "")),
+      is_optional: Boolean(step?.is_optional),
+    })),
   };
 }

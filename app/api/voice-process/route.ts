@@ -1,22 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { extractUserProfile, extractUserProfileFromAudio } from "@/lib/gemini";
-import { runIntakeStateMachine } from "@/lib/intake-state-machine";
 import { loadAllSchemes } from "@/lib/schemes-loader";
+import { runIntakeStateMachine } from "@/lib/intake-state-machine";
+import { isValidByokGeminiKeyFormat } from "@/lib/ai-providers";
 import {
-  sanitizeUntrustedInput,
-  detectPromptInjectionAttack,
-  validateProfilePayload,
   redactSecrets,
   scrubCitizenPII,
+  sanitizeUntrustedInput,
+  sanitizeLlmOutputText,
+  detectPromptInjectionAttack,
+  validateProfilePayload,
+  extractClientIp,
+  validateApiPostRequest,
 } from "@/lib/security";
 
 export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  const realIp = request.headers.get("x-real-ip");
-  const ip = forwardedFor ? forwardedFor.split(",")[0].trim() : realIp || "127.0.0.1";
+  const postGuard = validateApiPostRequest(request, 5_500_000);
+  if (!postGuard.ok) {
+    return NextResponse.json({ error: postGuard.error }, { status: postGuard.status });
+  }
+
+  const ip = extractClientIp(request.headers);
 
   let body: any;
   try {
@@ -28,10 +35,11 @@ export async function POST(request: NextRequest) {
   const headerKey = request.headers.get("x-gemini-api-key")?.trim();
   const bodyKey = typeof body?.user_api_key === "string" ? body.user_api_key.trim() : "";
   const customApiKey = headerKey || bodyKey || undefined;
+  const hasValidByok = isValidByokGeminiKeyFormat(customApiKey);
   const alreadyRateLimited = request.headers.get("x-loksaathi-ratelimited") === "1";
 
-  // Enforce rate limit only for shared server usage and never double-count after middleware
-  if (!customApiKey && !alreadyRateLimited) {
+  // Enforce rate limit for all shared server or unvalidated-key requests
+  if (!hasValidByok && !alreadyRateLimited) {
     const rateLimitResult = await checkRateLimit(ip);
     if (!rateLimitResult.success) {
       return NextResponse.json(
@@ -51,7 +59,8 @@ export async function POST(request: NextRequest) {
     }
   }
 
-  const rawTranscript = typeof body?.transcript === "string" ? body.transcript : "";
+  // Clamp raw string inputs BEFORE any NFKC/regex security scans
+  const rawTranscript = typeof body?.transcript === "string" ? body.transcript.slice(0, 4000) : "";
   const transcript = sanitizeUntrustedInput(rawTranscript, 2000);
   const audioBase64 = (typeof body?.audio_base64 === "string" ? body.audio_base64 : "").trim();
   if (audioBase64.length > 4_000_000) {
@@ -67,14 +76,16 @@ export async function POST(request: NextRequest) {
   const history = Array.isArray(body?.conversation_history)
     ? body.conversation_history.slice(-12).map((item: any) => ({
         role: item?.role === "model" ? "model" : "user",
-        text: scrubCitizenPII(typeof item?.text === "string" ? item.text : ""),
+        text: scrubCitizenPII(
+          typeof item?.text === "string" ? item.text.slice(0, 1000) : ""
+        ),
       }))
     : [];
   const language = body?.language === "en" ? "en" : "hi";
   const userProfile = validateProfilePayload(body?.user_profile);
   const targetSchemeId =
     typeof body?.target_scheme_id === "string"
-      ? sanitizeUntrustedInput(body.target_scheme_id, 100)
+      ? sanitizeUntrustedInput(body.target_scheme_id.slice(0, 200), 100)
       : undefined;
   const forceComplete = Boolean(body?.force_complete);
 
@@ -150,17 +161,19 @@ export async function POST(request: NextRequest) {
         history,
         language,
         customApiKey,
-        userProfile
+        userProfile,
+        request.signal
       );
     } else if (audioBase64) {
       const audioResult = await extractUserProfileFromAudio(
         audioBase64,
-        body?.mime_type || "audio/wav",
+        typeof body?.mime_type === "string" ? body.mime_type.slice(0, 60) : "audio/wav",
         history,
         language,
-        customApiKey
+        customApiKey,
+        request.signal
       );
-      const rawAudioText = audioResult.transcript || "";
+      const rawAudioText = (audioResult.transcript || "").slice(0, 4000);
       textToProcess = sanitizeUntrustedInput(rawAudioText, 2000);
       const postAudioCheck = detectPromptInjectionAttack(rawAudioText);
       if (postAudioCheck.blocked && postAudioCheck.reason) {
@@ -176,34 +189,60 @@ export async function POST(request: NextRequest) {
     };
   }
 
-  // Run authoritative progressive state machine regardless of LLM outcome
+  // Sanitize & validate every field coming back from LLM outputs before state machine ingestion
+  const sanitizedLlmResult = llmResult
+    ? {
+        ...llmResult,
+        profile_updates: validateProfilePayload(llmResult.profile_updates),
+        acknowledgment: llmResult.acknowledgment
+          ? sanitizeLlmOutputText(llmResult.acknowledgment)
+          : "",
+        next_question: llmResult.next_question
+          ? sanitizeLlmOutputText(llmResult.next_question)
+          : "",
+        suggested_chips: Array.isArray(llmResult.suggested_chips)
+          ? llmResult.suggested_chips
+              .slice(0, 6)
+              .map((chip) => sanitizeLlmOutputText(String(chip)))
+              .filter(Boolean)
+          : [],
+      }
+    : null;
+
   const safeTranscriptOutput = scrubCitizenPII(textToProcess);
   const stateOutput = runIntakeStateMachine({
     userMessage: safeTranscriptOutput,
     currentProfile: userProfile,
-    llmResult: llmResult?.is_fallback
+    llmResult: sanitizedLlmResult?.is_fallback
       ? {
-          profile_updates: llmResult.profile_updates,
-          acknowledgment: llmResult.acknowledgment,
+          profile_updates: sanitizedLlmResult.profile_updates,
+          acknowledgment: sanitizedLlmResult.acknowledgment,
           is_complete: false,
         }
-      : llmResult,
+      : sanitizedLlmResult,
     targetSchemeId,
     forceComplete,
     allSchemes,
     language,
   });
 
+  const safeNextQuestion = sanitizeLlmOutputText(stateOutput.next_question);
+  const safeSuggestedChips = Array.isArray(stateOutput.suggested_chips)
+    ? stateOutput.suggested_chips
+        .map((c) => sanitizeLlmOutputText(String(c)))
+        .filter(Boolean)
+    : [];
+
   return NextResponse.json({
     transcript: safeTranscriptOutput || (language === "hi" ? "आवाज संदेश" : "Voice input"),
     intent: "scheme_query",
-    extracted_profile_updates: stateOutput.extracted_profile_updates,
+    extracted_profile_updates: validateProfilePayload(stateOutput.extracted_profile_updates),
     merged_profile: stateOutput.merged_profile,
     pending_fields: stateOutput.pending_fields,
     needs_state_disambiguation: stateOutput.needs_state_disambiguation,
     potential_schemes_count: stateOutput.potential_schemes_count,
-    next_question: stateOutput.next_question,
-    suggested_chips: stateOutput.suggested_chips,
+    next_question: safeNextQuestion,
+    suggested_chips: safeSuggestedChips,
     is_profile_complete: stateOutput.is_profile_complete,
     matched_schemes: stateOutput.is_profile_complete ? stateOutput.matched_schemes : [],
     target_scheme: stateOutput.target_scheme,

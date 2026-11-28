@@ -8,13 +8,18 @@ import {
   validateProfilePayload,
   sanitizeUntrustedInput,
   detectPromptInjectionAttack,
+  extractClientIp,
+  validateApiPostRequest,
 } from "@/lib/security";
 import type { Scheme } from "@/lib/scheme-types";
 
 export async function POST(request: NextRequest) {
-  const forwardedFor = request.headers.get("x-forwarded-for");
-  const realIp = request.headers.get("x-real-ip");
-  const ip = forwardedFor ? forwardedFor.split(",")[0].trim() : realIp || "127.0.0.1";
+  const postGuard = validateApiPostRequest(request, 256_000);
+  if (!postGuard.ok) {
+    return NextResponse.json({ error: postGuard.error }, { status: postGuard.status });
+  }
+
+  const ip = extractClientIp(request.headers);
 
   // Enforce rate limit (skip if already checked in middleware)
   if (request.headers.get("x-loksaathi-ratelimited") !== "1") {
@@ -62,9 +67,9 @@ export async function POST(request: NextRequest) {
       : undefined;
   const rawQuery =
     typeof body.query === "string"
-      ? body.query
+      ? body.query.slice(0, 2000)
       : typeof body.transcript === "string"
-      ? body.transcript
+      ? body.transcript.slice(0, 2000)
       : undefined;
   const queryText = rawQuery ? sanitizeUntrustedInput(rawQuery, 1000) : undefined;
   const queryBlocked = rawQuery ? detectPromptInjectionAttack(rawQuery).blocked : false;
