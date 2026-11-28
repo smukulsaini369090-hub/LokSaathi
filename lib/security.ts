@@ -126,8 +126,12 @@ export function scrubCitizenPII(input: unknown): string {
   clean = clean.replace(/(?<!\d)[6-9]\d{4}[\s-]\d{5}(?!\d)/g, "[REDACTED_PHONE]");
   clean = clean.replace(/(?<!\d)[6-9]\d{9}(?!\d)/g, "[REDACTED_PHONE]");
 
-  // 8. Bare Bank Account numbers (11 digits or 13-18 digits remaining)
-  clean = clean.replace(/(?<!\d)(?:\d{11}|\d{13,18})(?!\d)/g, "[REDACTED_BANK_ACCOUNT]");
+  // 8. Bare Bank Account numbers (11 digits or 13-18 digits remaining),
+  // preserving unlabelled 11-digit Indian toll-free civic helplines (1800/1860).
+  clean = clean.replace(
+    /(?<!\d)(?:(?!1800\d{7})(?!1860\d{7})\d{11}|\d{13,18})(?!\d)/g,
+    "[REDACTED_BANK_ACCOUNT]"
+  );
 
   return clean;
 }

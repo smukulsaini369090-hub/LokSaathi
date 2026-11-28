@@ -101,4 +101,13 @@ describe("Help & Device Diagnostics Page (/help)", () => {
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     vi.useRealTimers();
   });
+
+  it("renders >=44px elderly-friendly tap targets on device readiness test buttons", () => {
+    renderWithLanguage(<HelpCenterPage />);
+
+    const accessBtn = screen.getByRole("button", { name: /अनुमति जांचें|Test Access/i });
+    const soundBtn = screen.getByRole("button", { name: /आवाज चलाकर देखें|Play Test Sound/i });
+    expect(accessBtn.className).toContain("min-h-[44px]");
+    expect(soundBtn.className).toContain("min-h-[44px]");
+  });
 });

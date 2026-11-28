@@ -129,4 +129,15 @@ describe("VoiceInterview Component", () => {
     const pageText = document.body.textContent || "";
     expect(pageText).not.toMatch(/Failed to fetch|TypeError|stack|API Key|🔑/i);
   });
+
+  it("renders >=44px elderly-friendly tap targets on Start Fresh and message speaker buttons", async () => {
+    const { VoiceInterview } = await import("@/components/VoiceInterview");
+    render(<VoiceInterview language="hi" onProfileComplete={vi.fn()} />);
+
+    const resetBtn = screen.getByRole("button", { name: /नया शुरू करें|Start Fresh/i });
+    expect(resetBtn.className).toContain("min-h-[44px]");
+
+    const listenButtons = screen.getAllByRole("button", { name: /सुनें|Listen to audio/i });
+    expect(listenButtons[0].className).toContain("min-h-[44px]");
+  });
 });

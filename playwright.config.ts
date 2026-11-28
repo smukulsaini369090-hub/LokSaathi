@@ -1,4 +1,9 @@
-import { defineConfig, devices } from "@playwright/test";
+import { existsSync } from "fs";
+import { chromium, defineConfig, devices } from "@playwright/test";
+
+const hasBundledChromium = existsSync(chromium.executablePath());
+const fallbackChannel =
+  !hasBundledChromium && process.platform === "win32" ? "msedge" : undefined;
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -14,7 +19,10 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(fallbackChannel ? { channel: fallbackChannel } : {}),
+      },
     },
   ],
   webServer: {

@@ -53,7 +53,7 @@ export default function HomePage() {
                 ? "Stop Voice"
                 : "Listen in Voice"
             }
-            className="inline-flex items-center gap-2 bg-white text-blue-700 hover:bg-blue-50 px-4 py-2 rounded-full text-xs font-bold transition-all shadow-sm"
+            className="inline-flex items-center justify-center gap-2 bg-white text-blue-700 hover:bg-blue-50 px-4 py-2 min-h-[44px] rounded-full text-xs font-bold transition-all shadow-sm"
           >
             {isPlaying ? (
               <>

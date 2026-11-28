@@ -21,4 +21,17 @@ describe("Global Header Navigation (Zero Citizen Key UX)", () => {
     expect(screen.getByRole("link", { name: /मदद केंद्र|Help Center/i })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: /Select Language|भाषा चुनें/i })).toBeInTheDocument();
   });
+
+  it("renders elderly-friendly >=44px tap targets on header LanguageSwitcher buttons", () => {
+    render(
+      <LanguageProvider>
+        <Header />
+      </LanguageProvider>
+    );
+
+    const hiBtn = screen.getByRole("button", { name: /हिन्दी/i });
+    const enBtn = screen.getByRole("button", { name: /English/i });
+    expect(hiBtn.className).toContain("min-h-[44px]");
+    expect(enBtn.className).toContain("min-h-[44px]");
+  });
 });

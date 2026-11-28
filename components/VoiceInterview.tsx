@@ -561,7 +561,7 @@ export function VoiceInterview({
             type="button"
             onClick={handleResetSession}
             aria-label={language === "hi" ? "नया शुरू करें" : "Start Fresh"}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 transition-colors min-h-[34px] shadow-2xs cursor-pointer"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 hover:border-rose-200 transition-colors min-h-[44px] shadow-2xs cursor-pointer"
           >
             <RotateCcw className="w-3 h-3" />
             <span>{language === "hi" ? "नया शुरू करें" : "Start Fresh"}</span>
@@ -689,7 +689,7 @@ export function VoiceInterview({
                     aria-label={
                       isPlaying ? "रोकें (Stop audio)" : "सुनें (Listen to audio)"
                     }
-                    className="p-1.5 rounded-full text-blue-600 hover:bg-blue-50 transition-colors shrink-0 min-w-[36px] min-h-[36px] flex items-center justify-center"
+                    className="p-2 rounded-full text-blue-600 hover:bg-blue-50 transition-colors shrink-0 min-w-[44px] min-h-[44px] flex items-center justify-center"
                     title={language === "hi" ? "आवाज में सुनें" : "Listen in voice"}
                   >
                     {isPlaying ? (

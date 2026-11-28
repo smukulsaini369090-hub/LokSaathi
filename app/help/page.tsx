@@ -171,7 +171,7 @@ export default function HelpCenterPage() {
             <button
               type="button"
               onClick={handleReplayTour}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all"
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>{t.tourButton}</span>
@@ -255,7 +255,7 @@ export default function HelpCenterPage() {
                 type="button"
                 onClick={handleTestMediaPermissions}
                 disabled={mediaCheckStatus === "testing"}
-                className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 transition-colors shadow-sm min-h-[40px]"
+                className="w-full py-2 px-3 rounded-xl text-xs font-bold bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 transition-colors shadow-sm min-h-[44px]"
               >
                 {mediaCheckStatus === "testing" ? t.tests.media.testing : t.tests.media.button}
               </button>
@@ -279,7 +279,7 @@ export default function HelpCenterPage() {
             <button
               type="button"
               onClick={handleTestAudio}
-              className={`w-full py-2 px-3 rounded-xl text-xs font-bold transition-all shadow-sm min-h-[40px] flex items-center justify-center gap-1.5 ${
+              className={`w-full py-2 px-3 rounded-xl text-xs font-bold transition-all shadow-sm min-h-[44px] flex items-center justify-center gap-1.5 ${
                 isPlaying
                   ? "bg-amber-100 text-amber-900 border border-amber-300"
                   : "bg-white hover:bg-slate-100 text-slate-800 border border-slate-300"

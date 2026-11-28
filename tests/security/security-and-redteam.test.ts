@@ -218,4 +218,38 @@ describe("Security Audit & LLM Prompt Red-Team Suite (Promptfoo / SAST / OWASP)"
     expect(scrubbed).toContain("HR-119");
     expect(scrubbed).toContain("2026");
   });
+
+  it("DPDP Privacy Firewall: scrubCitizenPII preserves unlabelled 11-digit toll-free helplines (1800/1860) while redacting labelled bank accounts", async () => {
+    const { scrubCitizenPII } = await import("@/lib/security");
+
+    const helplineInput = "PM-KISAN helpline 18001801551 and 18601234567 and 1930";
+    const helplineClean = scrubCitizenPII(helplineInput);
+    expect(helplineClean).toContain("18001801551");
+    expect(helplineClean).toContain("18601234567");
+    expect(helplineClean).toContain("1930");
+    expect(helplineClean).not.toContain("[REDACTED_BANK_ACCOUNT]");
+
+    const bankPrefixClean = scrubCitizenPII("Bank Account 18001801551");
+    expect(bankPrefixClean).not.toContain("18001801551");
+    expect(bankPrefixClean).toContain("[REDACTED_BANK_ACCOUNT]");
+  });
+
+  it("HTTP Security Headers: next.config.ts enables same-origin geolocation=(self), camera=(self), microphone=(self) alongside strict CSP/HSTS/DENY", async () => {
+    const nextConfig = (await import("@/next.config")).default;
+    const ruleList = (await nextConfig.headers?.()) || [];
+    const rootRule = ruleList.find((r) => r.source === "/(.*)");
+    expect(rootRule).toBeDefined();
+
+    const byKey = new Map(rootRule!.headers.map((h) => [h.key, h.value]));
+    const permPolicy = byKey.get("Permissions-Policy") || "";
+    expect(permPolicy).toContain("camera=(self)");
+    expect(permPolicy).toContain("microphone=(self)");
+    expect(permPolicy).toContain("geolocation=(self)");
+    expect(permPolicy).not.toContain("geolocation=()");
+
+    expect(byKey.get("X-Frame-Options")).toBe("DENY");
+    expect(byKey.get("Strict-Transport-Security")).toContain("max-age=31536000");
+    expect(byKey.get("Content-Security-Policy")).toContain("default-src 'self'");
+    expect(byKey.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+  });
 });

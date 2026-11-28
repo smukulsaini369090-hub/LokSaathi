@@ -260,9 +260,14 @@ export function PermissionsPreferencesPanel({
                       : "Browser blocked this permission. Tap the 🔒 icon in your address bar to allow, or continue smoothly without it."}
                   </span>{" "}
                   {!compact && choice === "denied" && (
-                    <Link href="/help" className="underline font-bold">
-                      {language === "hi" ? "सेटअप गाइड देखें" : "View OS Steps"}
-                    </Link>
+                    <div className="mt-1.5">
+                      <Link
+                        href="/help"
+                        className="inline-flex items-center min-h-[44px] px-3 py-1.5 rounded-lg bg-amber-200/70 hover:bg-amber-200 underline font-bold text-amber-950 transition-colors"
+                      >
+                        {language === "hi" ? "सेटअप गाइड देखें" : "View OS Steps"}
+                      </Link>
+                    </div>
                   )}
                 </div>
               </div>

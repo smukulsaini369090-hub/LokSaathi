@@ -354,7 +354,7 @@ export function DocumentScanner({
           <button
             type="button"
             onClick={() => setMode("explain")}
-            className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 ${
+            className={`flex-1 min-h-[44px] py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 ${
               mode === "explain"
                 ? "bg-white text-blue-700 shadow-sm"
                 : "text-gray-600 hover:text-gray-900"
@@ -370,7 +370,7 @@ export function DocumentScanner({
           <button
             type="button"
             onClick={() => setMode("form_guide")}
-            className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 ${
+            className={`flex-1 min-h-[44px] py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 ${
               mode === "form_guide"
                 ? "bg-white text-emerald-700 shadow-sm"
                 : "text-gray-600 hover:text-gray-900"
@@ -487,7 +487,7 @@ export function DocumentScanner({
                 onClick={handleUndo}
                 disabled={masks.length === 0}
                 title={language === "hi" ? "पिछला मिटाएं" : "Undo"}
-                className="p-2 rounded-xl bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-40 transition-colors"
+                className="min-w-[44px] min-h-[44px] p-2.5 flex items-center justify-center rounded-xl bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-40 transition-colors"
               >
                 <Undo2 className="w-4 h-4" />
               </button>
@@ -496,7 +496,7 @@ export function DocumentScanner({
                 onClick={handleClearAll}
                 disabled={masks.length === 0}
                 title={language === "hi" ? "सब हटाएं" : "Clear All"}
-                className="p-2 rounded-xl bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-40 transition-colors"
+                className="min-w-[44px] min-h-[44px] p-2.5 flex items-center justify-center rounded-xl bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-40 transition-colors"
               >
                 <Trash2 className="w-4 h-4" />
               </button>
@@ -531,7 +531,7 @@ export function DocumentScanner({
             <button
               type="button"
               onClick={handleReset}
-              className="text-gray-500 hover:text-gray-800 underline font-medium"
+              className="min-h-[44px] inline-flex items-center px-2 text-gray-600 hover:text-gray-900 underline font-medium"
             >
               {language === "hi" ? "दूसरी फोटो लें" : "Retake Photo"}
             </button>
@@ -588,7 +588,7 @@ export function DocumentScanner({
           <button
             type="button"
             onClick={handleReset}
-            className="text-xs font-semibold underline text-red-900"
+            className="min-h-[44px] inline-flex items-center px-3 rounded-xl text-xs font-semibold underline text-red-900 hover:bg-red-100 transition-colors"
           >
             {language === "hi" ? "पुनः प्रयास करें" : "Try Again"}
           </button>

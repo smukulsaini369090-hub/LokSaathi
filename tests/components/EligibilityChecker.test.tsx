@@ -177,4 +177,17 @@ describe("EligibilityChecker Component (components/EligibilityChecker.tsx)", () 
 
     expect(populatedFirstPassRender).toBe(emptyRender);
   });
+
+  it("enforces elderly-friendly >=44px touch targets on preset chips, Done button, edit toggle, and Kaise Banwayein buttons", () => {
+    renderComponent();
+
+    expect(screen.getByRole("button", { name: "18" }).className).toContain("min-h-[44px]");
+    expect(screen.getByRole("button", { name: "₹1L" }).className).toContain("min-h-[44px]");
+    expect(
+      screen.getByRole("button", { name: /जांच पूरी करें|Done & Check Verdict/i }).className
+    ).toContain("min-h-[44px]");
+    expect(screen.getByRole("button", { name: "Edit details" }).className).toContain("min-h-[44px]");
+    const guideButtons = screen.getAllByRole("button", { name: /कैसे बनवाएं\?|How to Get It\?/i });
+    expect(guideButtons[0].className).toContain("min-h-[44px]");
+  });
 });

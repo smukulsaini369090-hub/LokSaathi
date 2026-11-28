@@ -146,4 +146,15 @@ describe("AntiDalalShield Component (components/AntiDalalShield.tsx)", () => {
       "https://www.google.com/maps/search/?api=1&query=CSC%20Common%20Service%20Centre%20near%20me"
     );
   });
+
+  it("renders >=44px mobile touch target height on the clickable complaint helpline link", () => {
+    render(
+      <LanguageProvider>
+        <AntiDalalShield scheme={mockScheme} />
+      </LanguageProvider>
+    );
+
+    const helplineLink = screen.getByRole("link", { name: /14599|155261|1800/i });
+    expect(helplineLink.className).toContain("min-h-[44px]");
+  });
 });

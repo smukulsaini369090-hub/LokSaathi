@@ -16,7 +16,7 @@ export function LanguageSwitcher() {
         type="button"
         onClick={() => setLanguage("hi")}
         aria-pressed={language === "hi"}
-        className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+        className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer inline-flex items-center justify-center ${
           language === "hi"
             ? "bg-blue-600 text-white shadow-xs"
             : "text-slate-600 hover:text-slate-900"
@@ -28,7 +28,7 @@ export function LanguageSwitcher() {
         type="button"
         onClick={() => setLanguage("en")}
         aria-pressed={language === "en"}
-        className={`px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer ${
+        className={`min-h-[44px] min-w-[44px] px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer inline-flex items-center justify-center ${
           language === "en"
             ? "bg-blue-600 text-white shadow-xs"
             : "text-slate-600 hover:text-slate-900"

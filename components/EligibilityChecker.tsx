@@ -170,7 +170,7 @@ export function EligibilityChecker({
           <button
             type="button"
             onClick={handleAudioPlayback}
-            className={`p-2.5 rounded-full transition-all ${
+            className={`min-w-[44px] min-h-[44px] p-2.5 rounded-full flex items-center justify-center transition-all ${
               isPlaying
                 ? "bg-amber-100 text-amber-900 border border-amber-300 animate-pulse"
                 : "bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200"
@@ -189,7 +189,7 @@ export function EligibilityChecker({
           <button
             type="button"
             onClick={() => setIsEditing((prev) => !prev)}
-            className="p-2.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+            className="min-w-[44px] min-h-[44px] p-2.5 rounded-full flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
             title={isEditing ? "फॉर्म छुपाएं" : "जानकारी बदलें"}
             aria-label="Edit details"
           >
@@ -262,7 +262,7 @@ export function EligibilityChecker({
               <button
                 type="button"
                 onClick={handleClearProfile}
-                className="text-xs text-rose-600 hover:text-rose-800 font-semibold inline-flex items-center gap-1 transition-colors"
+                className="min-h-[44px] px-2 text-xs text-rose-600 hover:text-rose-800 font-semibold inline-flex items-center gap-1 transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{language === "hi" ? "जानकारी हटाएं" : "Clear Profile"}</span>
@@ -288,7 +288,7 @@ export function EligibilityChecker({
                     key={s.id}
                     type="button"
                     onClick={() => handleFieldChange("state", s.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all min-h-[40px] flex items-center justify-center ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all min-h-[44px] flex items-center justify-center ${
                       profile.state === s.id
                         ? "bg-blue-600 text-white shadow-xs"
                         : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
@@ -315,7 +315,7 @@ export function EligibilityChecker({
                     key={g.id}
                     type="button"
                     onClick={() => handleFieldChange("gender", g.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all min-h-[40px] flex items-center justify-center ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all min-h-[44px] flex items-center justify-center ${
                       profile.gender === g.id
                         ? "bg-blue-600 text-white shadow-xs"
                         : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
@@ -332,7 +332,7 @@ export function EligibilityChecker({
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
                 {language === "hi" ? "3. आयु (Age in Years)" : "3. Age (Years)"}
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="number"
                   min="0"
@@ -345,15 +345,15 @@ export function EligibilityChecker({
                     )
                   }
                   placeholder="e.g. 24"
-                  className="w-24 px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-24 min-h-[44px] px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
-                <div className="flex gap-1">
+                <div className="flex flex-wrap gap-1.5">
                   {[18, 25, 45, 60].map((quickAge) => (
                     <button
                       key={quickAge}
                       type="button"
                       onClick={() => handleFieldChange("age", quickAge)}
-                      className="px-2 py-1 rounded-lg bg-slate-200/70 hover:bg-slate-300 text-xs font-semibold text-slate-800"
+                      className="min-w-[44px] min-h-[44px] px-3 py-2 rounded-xl bg-slate-200/70 hover:bg-slate-300 text-xs font-bold text-slate-800 flex items-center justify-center"
                     >
                       {quickAge}
                     </button>
@@ -380,9 +380,9 @@ export function EligibilityChecker({
                     )
                   }
                   placeholder="e.g. 150000"
-                  className="w-36 px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-36 min-h-[44px] px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
-                <div className="flex flex-wrap gap-1">
+                <div className="flex flex-wrap gap-1.5">
                   {[
                     { val: 100000, label: "₹1L" },
                     { val: 200000, label: "₹2L" },
@@ -393,7 +393,7 @@ export function EligibilityChecker({
                       key={inc.val}
                       type="button"
                       onClick={() => handleFieldChange("annual_income_inr", inc.val)}
-                      className="px-2 py-1 rounded-lg bg-slate-200/70 hover:bg-slate-300 text-xs font-semibold text-slate-800"
+                      className="min-w-[44px] min-h-[44px] px-3 py-2 rounded-xl bg-slate-200/70 hover:bg-slate-300 text-xs font-bold text-slate-800 flex items-center justify-center"
                     >
                       {inc.label}
                     </button>
@@ -431,7 +431,7 @@ export function EligibilityChecker({
                           : [...current, occ.id];
                         handleFieldChange("occupation", updated);
                       }}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all min-h-[40px] flex items-center justify-center ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all min-h-[44px] flex items-center justify-center ${
                         isSelected
                           ? "bg-blue-600 text-white shadow-xs"
                           : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
@@ -460,7 +460,7 @@ export function EligibilityChecker({
                     key={cat.id}
                     type="button"
                     onClick={() => handleFieldChange("category", cat.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all min-h-[40px] flex items-center justify-center ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all min-h-[44px] flex items-center justify-center ${
                       profile.category === cat.id
                         ? "bg-blue-600 text-white shadow-xs"
                         : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
@@ -477,7 +477,7 @@ export function EligibilityChecker({
             <button
               type="button"
               onClick={() => setIsEditing(false)}
-              className="py-2 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors shadow-sm"
+              className="min-h-[44px] py-2.5 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors shadow-sm inline-flex items-center justify-center"
             >
               {language === "hi" ? "जांच पूरी करें (Save & Check)" : "Done & Check Verdict"}
             </button>
@@ -634,7 +634,7 @@ export function EligibilityChecker({
                         prev === item.documentName ? null : item.documentName
                       )
                     }
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 rounded-lg border border-blue-200 transition-colors"
+                    className="min-h-[44px] inline-flex items-center gap-1 text-xs font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-3 py-2 rounded-xl border border-blue-200 transition-colors shrink-0"
                   >
                     <span>
                       {isGuideOpen

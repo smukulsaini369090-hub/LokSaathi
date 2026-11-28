@@ -74,7 +74,7 @@ export function SchemeDetailClient({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/schemes"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-800 min-h-[36px]"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:text-blue-800 min-h-[44px]"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>
@@ -87,7 +87,7 @@ export function SchemeDetailClient({
             type="button"
             onClick={handleListenSummary}
             aria-label={language === "hi" ? "योजना सुनें" : "Listen to scheme"}
-            className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full transition-colors min-h-[36px] border cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full transition-colors min-h-[44px] border cursor-pointer ${
               isPlaying
                 ? "bg-rose-600 text-white border-rose-600 animate-pulse"
                 : "bg-blue-50 text-blue-700 hover:bg-blue-100 border-blue-200"
@@ -111,7 +111,7 @@ export function SchemeDetailClient({
 
           <a
             href="#eligibility-check"
-            className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-1.5 rounded-full transition-colors min-h-[36px]"
+            className="inline-flex items-center gap-1 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-3 py-1.5 rounded-full transition-colors min-h-[44px]"
           >
             <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
             <span>

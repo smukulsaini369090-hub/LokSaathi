@@ -234,19 +234,19 @@ export function AntiDalalShield({ scheme, compact = false }: AntiDalalShieldProp
         </div>
         <div className="flex items-center gap-1.5 text-slate-600">
           <PhoneCall className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-          <span>
+          <span className="flex flex-wrap items-center gap-x-1.5">
             {language === "hi" ? "शिकायत हेल्पलाइन:" : "Helpline:"}{" "}
             {(() => {
               const dialable = info.helpline.split("/")[0].replace(/[^0-9+]/g, "");
               return dialable.length >= 3 ? (
                 <a
                   href={`tel:${dialable}`}
-                  className="font-black text-blue-700 hover:underline"
+                  className="inline-flex items-center min-h-[44px] px-1.5 font-black text-blue-700 hover:underline"
                 >
                   {info.helpline}
                 </a>
               ) : (
-                <span className="font-bold text-slate-800">{info.helpline}</span>
+                <span className="inline-flex items-center min-h-[44px] font-bold text-slate-800">{info.helpline}</span>
               );
             })()}
           </span>

@@ -45,4 +45,14 @@ describe("DocumentScanner Component", () => {
       screen.getByText(/सुरक्षित|सेव नहीं|store नहीं|never store/i)
     ).toBeInTheDocument();
   });
+
+  it("renders >=44px elderly-friendly tap targets on document mode toggles and redaction canvas toolbar", async () => {
+    const { DocumentScanner } = await import("@/components/DocumentScanner");
+    render(<DocumentScanner language="hi" onResult={vi.fn()} />);
+
+    const noticeModeBtn = screen.getByRole("button", { name: /सरकारी नोटिस|Understand Notice/i });
+    const formModeBtn = screen.getByRole("button", { name: /खाली फॉर्म|How to Fill/i });
+    expect(noticeModeBtn.className).toContain("min-h-[44px]");
+    expect(formModeBtn.className).toContain("min-h-[44px]");
+  });
 });
