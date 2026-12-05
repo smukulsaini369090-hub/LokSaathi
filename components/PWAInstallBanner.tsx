@@ -151,7 +151,7 @@ export function PWAInstallBanner() {
             type="button"
             onClick={handleDismiss}
             aria-label="बंद करें (Close)"
-            className="p-1 rounded-full text-slate-400 hover:text-white transition-colors"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center p-2 rounded-full text-slate-400 hover:text-white transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -172,11 +172,11 @@ export function PWAInstallBanner() {
           </div>
         )}
 
-        <div className="flex items-center gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
           <button
             type="button"
             onClick={handleInstallClick}
-            className="flex-1 py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-1.5 shadow-sm active:scale-95"
+            className="flex-1 min-h-[44px] py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-1.5 shadow-sm active:scale-95"
           >
             <Download className="w-3.5 h-3.5" />
             <span>
@@ -193,7 +193,7 @@ export function PWAInstallBanner() {
           <button
             type="button"
             onClick={handleDismiss}
-            className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition-colors"
+            className="min-h-[44px] py-2 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition-colors"
           >
             {language === "hi" ? "बाद में" : "Later"}
           </button>

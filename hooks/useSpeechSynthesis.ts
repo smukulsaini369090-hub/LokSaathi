@@ -1,14 +1,25 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { speakText, stopSpeech, isTTSSupported, prewarmTTS } from "@/lib/tts";
+import { useState, useEffect, useCallback, useId } from "react";
+import {
+  speakText,
+  stopSpeech,
+  stopSpeechIfOwner,
+  subscribeTTSState,
+  isTTSSupported,
+  prewarmTTS,
+} from "@/lib/tts";
 
 export function useSpeechSynthesis() {
+  const instanceId = useId();
   const [isPlaying, setIsPlaying] = useState(false);
   const [isSupported, setIsSupported] = useState(false);
 
   useEffect(() => {
     setIsSupported(isTTSSupported());
+    const unsubscribe = subscribeTTSState((activeOwner) => {
+      setIsPlaying(activeOwner === instanceId);
+    });
 
     // Pre-warm speech synthesis synchronously on the very first touch/click
     const handleFirstTouch = () => {
@@ -21,11 +32,12 @@ export function useSpeechSynthesis() {
     window.addEventListener("click", handleFirstTouch, { passive: true });
 
     return () => {
-      stopSpeech();
+      unsubscribe();
+      stopSpeechIfOwner(instanceId);
       window.removeEventListener("touchstart", handleFirstTouch);
       window.removeEventListener("click", handleFirstTouch);
     };
-  }, []);
+  }, [instanceId]);
 
   const speak = useCallback(
     (text: string, lang: "hi" | "en" = "hi") => {
@@ -33,14 +45,18 @@ export function useSpeechSynthesis() {
       if (!isTTSSupported()) return;
 
       setIsPlaying(true);
-      speakText(
+      const started = speakText(
         text,
         lang,
         () => setIsPlaying(false),
-        () => setIsPlaying(false)
+        () => setIsPlaying(false),
+        instanceId
       );
+      if (!started) {
+        setIsPlaying(false);
+      }
     },
-    []
+    [instanceId]
   );
 
   const stop = useCallback(() => {

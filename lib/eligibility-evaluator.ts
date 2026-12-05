@@ -467,11 +467,13 @@ export function evaluateSchemeEligibility(
     }
   }
 
-  // 4. Compute Verdict
+  // 4. Compute Verdict (never false-pass when zero statutory rules exist)
+  const totalRuleCount =
+    (scheme.state ? 1 : 0) + mustMatchAll.length + mustMatchNone.length;
   let verdict: "eligible" | "not_eligible" | "needs_more_info";
   if (failedCriteria.length > 0) {
     verdict = "not_eligible";
-  } else if (missingFieldsSet.size > 0) {
+  } else if (missingFieldsSet.size > 0 || totalRuleCount === 0) {
     verdict = "needs_more_info";
   } else {
     verdict = "eligible";
@@ -509,6 +511,11 @@ export function evaluateSchemeEligibility(
       summary_hi = `आप इस योजना के पात्र हो सकते हैं, परंतु कुछ आवश्यक शर्तें अभी अधूरी हैं (${fixableGaps.map((g) => g.ruleDescription_hi).join(", ")})। नीचे दिए गए समाधान का पालन कर इन्हें पूरा करें।`;
       summary_en = `You may qualify once certain actionable prerequisites are met: ${fixableGaps.map((g) => g.ruleDescription_en).join(", ")}. Follow the remediation guide below.`;
     }
+  } else if (totalRuleCount === 0) {
+    summary_hi =
+      "इस योजना के सटीक स्वचालित पात्रता नियम अभी उपलब्ध नहीं हैं। कृपया आधिकारिक सरकारी पोर्टल अधिसूचना पर अपनी पात्रता की पुष्टि करें।";
+    summary_en =
+      "Automated statutory rule checks are not encoded for this scheme yet. Please verify detailed eligibility conditions on the official government portal.";
   } else {
     const missingArr = Array.from(missingFieldsSet);
     summary_hi = `पात्रता की सटीक पुष्टि के लिए कुछ और जानकारी चाहिए (${missingArr.join(", ")})। कृपया नीचे दिए गए विकल्पों में से चयन करें।`;
@@ -532,6 +539,77 @@ export function evaluateSchemeEligibility(
     summary_hi,
     summary_en,
   };
+}
+
+/**
+ * Selects a compact, high-utility subset of candidate fallback schemes server-side
+ * so `/schemes/[id]` avoids serializing all 519 schemes across the RSC boundary.
+ */
+export function selectCandidateAlternatives(
+  scheme: Scheme,
+  allSchemes: Scheme[],
+  limit = 8
+): Scheme[] {
+  if (!Array.isArray(allSchemes) || allSchemes.length === 0 || limit <= 0) {
+    return [];
+  }
+
+  const picked: Scheme[] = [];
+  const pickedIds = new Set<string>([scheme.id]);
+  const addCandidate = (candidate: Scheme | undefined) => {
+    if (!candidate || pickedIds.has(candidate.id) || picked.length >= limit) return;
+    pickedIds.add(candidate.id);
+    picked.push(candidate);
+  };
+
+  const isCentral = (s: Scheme) => !s.state || s.jurisdiction === "central";
+  const sameCategoryCentral = allSchemes.filter(
+    (s) => s.id !== scheme.id && isCentral(s) && s.category && s.category === scheme.category
+  );
+  for (const s of sameCategoryCentral.slice(0, 3)) {
+    addCandidate(s);
+  }
+
+  // Diverse Pan-India safety-net schemes with broad eligibility rules
+  const broadCentral = allSchemes.filter(
+    (s) =>
+      !pickedIds.has(s.id) &&
+      isCentral(s) &&
+      s.confidence === "verified" &&
+      (s.eligibility?.must_match_all?.length || 0) <= 2
+  );
+  const seenCategories = new Set<string>();
+  for (const s of broadCentral) {
+    const cat = s.category || "general";
+    if (!seenCategories.has(cat)) {
+      seenCategories.add(cat);
+      addCandidate(s);
+    }
+    if (picked.length >= Math.min(limit, 6)) break;
+  }
+
+  // Same-state verified schemes (helpful when income/age/occupation fails rather than state)
+  if (scheme.state) {
+    const sameState = allSchemes.filter(
+      (s) => !pickedIds.has(s.id) && s.state === scheme.state && s.confidence === "verified"
+    );
+    for (const s of sameState) {
+      addCandidate(s);
+      if (picked.length >= limit) break;
+    }
+  }
+
+  // Fill remaining slots up to limit if needed
+  for (const s of broadCentral) {
+    if (picked.length >= limit) break;
+    addCandidate(s);
+  }
+  for (const s of allSchemes) {
+    if (picked.length >= limit) break;
+    addCandidate(s);
+  }
+
+  return picked;
 }
 
 /**

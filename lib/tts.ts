@@ -13,7 +13,23 @@ export function isTTSSupported(): boolean {
 }
 
 let activeUtterance: SpeechSynthesisUtterance | null = null;
-let keepAliveTimer: NodeJS.Timeout | null = null;
+let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
+let activeOwnerId: string | null = null;
+type TTSStateListener = (ownerId: string | null) => void;
+const ttsListeners = new Set<TTSStateListener>();
+
+function notifyTTSListeners() {
+  for (const listener of ttsListeners) {
+    listener(activeOwnerId);
+  }
+}
+
+export function subscribeTTSState(listener: TTSStateListener): () => void {
+  ttsListeners.add(listener);
+  return () => {
+    ttsListeners.delete(listener);
+  };
+}
 let cachedVoices: SpeechSynthesisVoice[] = [];
 let isPrewarmed = false;
 
@@ -164,13 +180,31 @@ export function stopSpeech(): void {
     keepAliveTimer = null;
   }
 
+  if (activeUtterance) {
+    activeUtterance.onend = null;
+    activeUtterance.onerror = null;
+    activeUtterance = null;
+  }
+
+  const hadOwner = activeOwnerId !== null;
+  activeOwnerId = null;
+
   if (isTTSSupported()) {
     try {
       window.speechSynthesis.cancel();
-      activeUtterance = null;
     } catch (err) {
       console.error("Error stopping speech synthesis:", err);
     }
+  }
+
+  if (hadOwner) {
+    notifyTTSListeners();
+  }
+}
+
+export function stopSpeechIfOwner(ownerId: string): void {
+  if (activeOwnerId === ownerId) {
+    stopSpeech();
   }
 }
 
@@ -178,7 +212,8 @@ export function speakText(
   text: string,
   lang: "hi" | "en" = "hi",
   onEnd?: () => void,
-  onError?: (err: any) => void
+  onError?: (err: unknown) => void,
+  ownerId?: string
 ): boolean {
   if (!isTTSSupported()) {
     console.warn("SpeechSynthesis not supported in this browser.");
@@ -198,9 +233,13 @@ export function speakText(
     return true;
   }
 
+  const resolvedOwner = ownerId ?? "__global__";
+
   try {
     const utterance = new SpeechSynthesisUtterance(cleanedText);
     activeUtterance = utterance;
+    activeOwnerId = resolvedOwner;
+    notifyTTSListeners();
 
     utterance.lang = lang === "hi" ? "hi-IN" : "en-IN";
     // Cadence calibrated for rural comprehension and clear Hindi syllable delivery
@@ -219,15 +258,23 @@ export function speakText(
         clearInterval(keepAliveTimer);
         keepAliveTimer = null;
       }
-      activeUtterance = null;
+      if (activeUtterance === utterance) {
+        activeUtterance = null;
+      }
+      if (activeOwnerId === resolvedOwner) {
+        activeOwnerId = null;
+        notifyTTSListeners();
+      }
     };
 
     utterance.onend = () => {
+      if (activeUtterance !== utterance) return;
       cleanup();
       if (onEnd) onEnd();
     };
 
     utterance.onerror = (e) => {
+      if (activeUtterance !== utterance) return;
       cleanup();
       console.warn("SpeechSynthesis utterance event:", e);
       if (onError) onError(e);

@@ -96,6 +96,63 @@ export function OnboardingGuide({
     };
   }, [autoOpen]);
 
+  // Android hardware back button (popstate) closes onboarding modal cleanly
+  const pushedHistoryRef = useRef(false);
+
+  const dismissOnboarding = useCallback(
+    (popHistory = false) => {
+      stop();
+      try {
+        localStorage.setItem(ONBOARDING_STORAGE_KEY, "true");
+      } catch {}
+      savePreferenceUpdate({ legal_acknowledged: true });
+      const hadPushed = pushedHistoryRef.current;
+      pushedHistoryRef.current = false;
+      setIsOpen(false);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("loksaathi_onboarding_completed"));
+        if (
+          popHistory &&
+          hadPushed &&
+          window.history?.state?.loksaathiModal === "onboarding"
+        ) {
+          try {
+            window.history.back();
+          } catch {}
+        }
+      }
+      if (onClose) onClose();
+    },
+    [stop, onClose]
+  );
+
+  useEffect(() => {
+    if (!isOpen || typeof window === "undefined") return;
+
+    if (
+      window.history?.pushState &&
+      window.history.state?.loksaathiModal !== "onboarding"
+    ) {
+      try {
+        window.history.pushState(
+          { ...(window.history.state || {}), loksaathiModal: "onboarding" },
+          ""
+        );
+        pushedHistoryRef.current = true;
+      } catch {}
+    }
+
+    const handlePopState = () => {
+      pushedHistoryRef.current = false;
+      dismissOnboarding(false);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [isOpen, dismissOnboarding]);
+
   // WCAG Modal focus entry + focus restoration on close
   useEffect(() => {
     if (isOpen) {
@@ -113,30 +170,16 @@ export function OnboardingGuide({
   }, [currentStep, isOpen, stop]);
 
   const handleComplete = useCallback(() => {
-    stop();
-    try {
-      localStorage.setItem(ONBOARDING_STORAGE_KEY, "true");
-    } catch {}
-    savePreferenceUpdate({ legal_acknowledged: true });
-    setIsOpen(false);
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("loksaathi_onboarding_completed"));
-    }
-    if (onClose) onClose();
-  }, [stop, onClose]);
+    dismissOnboarding(true);
+  }, [dismissOnboarding]);
+
+  const handleLinkClose = useCallback(() => {
+    dismissOnboarding(false);
+  }, [dismissOnboarding]);
 
   const handleSkip = useCallback(() => {
-    stop();
-    try {
-      localStorage.setItem(ONBOARDING_STORAGE_KEY, "true");
-    } catch {}
-    savePreferenceUpdate({ legal_acknowledged: true });
-    setIsOpen(false);
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("loksaathi_onboarding_completed"));
-    }
-    if (onClose) onClose();
-  }, [stop, onClose]);
+    dismissOnboarding(true);
+  }, [dismissOnboarding]);
 
   // Handle keyboard navigation (Escape, Tab focus trap, ArrowLeft/Right)
   useEffect(() => {
@@ -209,9 +252,9 @@ export function OnboardingGuide({
       aria-modal="true"
       aria-labelledby="onboarding-step-title"
     >
-      <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[92vh]">
+      <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[92dvh]">
         {/* Top Header Bar */}
-        <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-slate-100 bg-slate-50/70">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b border-slate-100 bg-slate-50/70">
           <div className="flex items-center gap-2">
             <span className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-xs shadow-sm">
               लो
@@ -415,18 +458,18 @@ export function OnboardingGuide({
                 {language === "hi"
                   ? "आप कभी भी नीचे से सेटिंग बदल सकते हैं। विवरण:"
                   : "Change anytime in Footer or Help. Read:"}{" "}
-                <Link href="/terms" onClick={handleComplete} className="font-bold text-blue-700 hover:underline">
+                <Link href="/terms" onClick={handleLinkClose} className="font-bold text-blue-700 hover:underline">
                   {language === "hi" ? "नियम एवं शर्तें" : "Terms"}
                 </Link>{" "}
                 •{" "}
-                <Link href="/privacy" onClick={handleComplete} className="font-bold text-blue-700 hover:underline">
+                <Link href="/privacy" onClick={handleLinkClose} className="font-bold text-blue-700 hover:underline">
                   {language === "hi" ? "गोपनीयता सूचना" : "Privacy"}
                 </Link>
               </p>
 
               <Link
                 href="/help"
-                onClick={handleComplete}
+                onClick={handleLinkClose}
                 className="min-h-[44px] inline-flex items-center justify-center gap-1 w-full py-2.5 px-4 text-xs font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-200 transition-colors"
               >
                 <span>{currentStepData.helpLinkText}</span>
@@ -436,19 +479,23 @@ export function OnboardingGuide({
         </div>
 
         {/* Footer Navigation Bar */}
-        <div className="px-5 py-4 border-t border-slate-100 bg-slate-50/90 flex items-center justify-between gap-3">
+        <div className="px-5 py-4 border-t border-slate-100 bg-slate-50/90 flex flex-wrap items-center justify-between gap-3">
           {/* Progress dots */}
-          <div className="flex items-center gap-1.5" role="group" aria-label={language === "hi" ? "चरण संकेतक" : "Step indicators"}>
+          <div className="flex items-center gap-1" role="group" aria-label={language === "hi" ? "चरण संकेतक" : "Step indicators"}>
             {steps.map((_, idx) => (
               <button
                 key={idx}
                 type="button"
                 onClick={() => setCurrentStep(idx)}
-                className={`h-2 rounded-full transition-all ${
-                  idx === currentStep ? "w-6 bg-blue-600" : "w-2 bg-slate-300 hover:bg-slate-400"
-                }`}
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full"
                 aria-label={`${content.stepCount} ${idx + 1}`}
-              />
+              >
+                <span
+                  className={`h-2 rounded-full transition-all block ${
+                    idx === currentStep ? "w-6 bg-blue-600" : "w-2 bg-slate-300 hover:bg-slate-400"
+                  }`}
+                />
+              </button>
             ))}
           </div>
 

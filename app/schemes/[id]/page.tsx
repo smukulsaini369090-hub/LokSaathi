@@ -6,6 +6,7 @@ import { AlertTriangle, ArrowRight, ArrowLeft } from "lucide-react";
 import { SchemeDetailClient } from "@/components/SchemeDetailClient";
 import { loadAllSchemes, findSchemeByIdOrCode } from "@/lib/schemes-loader";
 import { getRedirectByLegacySlug } from "@/lib/scheme-redirects";
+import { selectCandidateAlternatives } from "@/lib/eligibility-evaluator";
 
 export async function generateMetadata({
   params,
@@ -13,15 +14,35 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://lok-saathi.vercel.app";
   const allSchemes = loadAllSchemes();
   const scheme = findSchemeByIdOrCode(id, allSchemes);
 
   if (!scheme) {
     const redirect = getRedirectByLegacySlug(id);
     if (redirect) {
+      const title = `${redirect.old_name_hi} (${redirect.old_name_en}) | LokSaathi`;
+      const description = `${redirect.alert_title_hi} — ${redirect.alert_message_hi}`;
       return {
-        title: `${redirect.old_name_hi} (${redirect.old_name_en}) | LokSaathi`,
-        description: redirect.alert_message_hi,
+        title,
+        description,
+        alternates: {
+          canonical: `/schemes/${id}`,
+        },
+        openGraph: {
+          title,
+          description,
+          url: `${siteUrl}/schemes/${id}`,
+          siteName: "LokSaathi (लोकसाथी)",
+          locale: "hi_IN",
+          alternateLocale: ["en_IN"],
+          type: "article",
+        },
+        twitter: {
+          card: "summary_large_image",
+          title,
+          description,
+        },
       };
     }
     return {
@@ -35,22 +56,20 @@ export async function generateMetadata({
   return {
     title,
     description,
+    alternates: {
+      canonical: `/schemes/${scheme.id}`,
+    },
     openGraph: {
       title,
       description,
-      url: `https://lok-saathi.vercel.app/schemes/${scheme.id}`,
+      url: `${siteUrl}/schemes/${scheme.id}`,
+      siteName: "LokSaathi (लोकसाथी)",
+      locale: "hi_IN",
+      alternateLocale: ["en_IN"],
       type: "article",
-      images: [
-        {
-          url: "/icons/icon-512.png",
-          width: 512,
-          height: 512,
-          alt: scheme.name.en,
-        },
-      ],
     },
     twitter: {
-      card: "summary",
+      card: "summary_large_image",
       title,
       description,
     },
@@ -145,5 +164,6 @@ export default async function SchemeDetailPage({
     notFound();
   }
 
-  return <SchemeDetailClient scheme={scheme} allSchemes={allSchemes} />;
+  const alternativeSchemes = selectCandidateAlternatives(scheme, allSchemes, 8);
+  return <SchemeDetailClient scheme={scheme} alternativeSchemes={alternativeSchemes} />;
 }

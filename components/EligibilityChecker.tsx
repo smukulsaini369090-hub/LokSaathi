@@ -23,7 +23,7 @@ import {
 import { useLanguage } from "@/components/LanguageContext";
 import { useSpeechSynthesis } from "@/hooks/useSpeechSynthesis";
 import { ensureSafeHttpUrl } from "@/lib/anti-dalal";
-import { translateDocumentName } from "@/lib/document-guides";
+import { translateDocumentName } from "@/lib/document-labels";
 import type { Scheme } from "@/lib/scheme-types";
 import type { UserProfile } from "@/lib/scheme-matcher";
 import {
@@ -41,6 +41,7 @@ import {
 interface EligibilityCheckerProps {
   id?: string;
   scheme: Scheme;
+  alternativeSchemes?: Scheme[];
   allSchemes?: Scheme[];
   initialProfile?: Partial<UserProfile>;
   onProfileUpdate?: (profile: Partial<UserProfile>) => void;
@@ -50,11 +51,13 @@ interface EligibilityCheckerProps {
 export function EligibilityChecker({
   id = "eligibility-check",
   scheme,
+  alternativeSchemes,
   allSchemes = [],
   initialProfile,
   onProfileUpdate,
   compact = false,
 }: EligibilityCheckerProps) {
+  const candidatePool = alternativeSchemes ?? allSchemes;
   const { language } = useLanguage();
   const { speak, stop, isPlaying, prewarmTTS } = useSpeechSynthesis();
 
@@ -93,8 +96,8 @@ export function EligibilityChecker({
 
   // Compute audit result deterministically
   const audit: EligibilityAuditResult = useMemo(() => {
-    return evaluateSchemeEligibility(profile, scheme, allSchemes);
-  }, [profile, scheme, allSchemes]);
+    return evaluateSchemeEligibility(profile, scheme, candidatePool);
+  }, [profile, scheme, candidatePool]);
 
   // If user profile is missing any fields required by this scheme, open edit mode by default
   useEffect(() => {
@@ -200,6 +203,7 @@ export function EligibilityChecker({
 
       {/* Color-Coded Verdict Banner */}
       <div
+        aria-live="polite"
         className={`p-4 sm:p-5 rounded-2xl border transition-all ${
           audit.verdict === "eligible"
             ? "bg-emerald-50/80 border-emerald-200 text-emerald-950"
@@ -345,7 +349,7 @@ export function EligibilityChecker({
                     )
                   }
                   placeholder="e.g. 24"
-                  className="w-24 min-h-[44px] px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full sm:w-28 min-h-[44px] px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
                 <div className="flex flex-wrap gap-1.5">
                   {[18, 25, 45, 60].map((quickAge) => (
@@ -380,7 +384,7 @@ export function EligibilityChecker({
                     )
                   }
                   placeholder="e.g. 150000"
-                  className="w-36 min-h-[44px] px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full sm:w-40 min-h-[44px] px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
                 <div className="flex flex-wrap gap-1.5">
                   {[

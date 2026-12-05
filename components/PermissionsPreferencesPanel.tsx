@@ -190,7 +190,10 @@ export function PermissionsPreferencesPanel({
     );
   };
 
+  const [confirmingErase, setConfirmingErase] = useState(false);
+
   const handleEraseAll = async () => {
+    setConfirmingErase(false);
     await eraseAllLocalUserData();
     const next = getDefaultPreferences();
     setPrefs(next);
@@ -346,18 +349,42 @@ export function PermissionsPreferencesPanel({
               </span>
             </button>
 
-            <button
-              type="button"
-              onClick={handleEraseAll}
-              className="min-h-[48px] px-4 py-2.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 transition-colors flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Trash2 className="w-4 h-4 shrink-0" />
-              <span>
-                {language === "hi"
-                  ? "सारा लोकल डेटा मिटाएं (DPDP)"
-                  : "Erase All Local Data (DPDP)"}
-              </span>
-            </button>
+            {confirmingErase ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleEraseAll}
+                  className="min-h-[48px] px-4 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white border border-rose-700 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4 shrink-0" />
+                  <span>
+                    {language === "hi"
+                      ? "हाँ, सारा डेटा मिटाएं"
+                      : "Confirm Erase"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingErase(false)}
+                  className="min-h-[48px] px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 transition-colors flex items-center justify-center cursor-pointer"
+                >
+                  {language === "hi" ? "रद्द करें" : "Cancel"}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmingErase(true)}
+                className="min-h-[48px] px-4 py-2.5 rounded-xl text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4 shrink-0" />
+                <span>
+                  {language === "hi"
+                    ? "सारा लोकल डेटा मिटाएं (DPDP)"
+                    : "Erase All Local Data (DPDP)"}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       )}

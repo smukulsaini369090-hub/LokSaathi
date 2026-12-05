@@ -60,6 +60,7 @@ interface VoiceInterviewProps {
   language: "hi" | "en";
   onProfileComplete: (profile: UserProfile, matches: SchemeMatch[]) => void;
   allSchemes?: Scheme[];
+  onEnsureSchemes?: () => Promise<Scheme[]>;
 }
 
 const getDefaultChips = (lang: "hi" | "en") =>
@@ -109,6 +110,7 @@ export function VoiceInterview({
   language,
   onProfileComplete,
   allSchemes = [],
+  onEnsureSchemes,
 }: VoiceInterviewProps) {
   const initialQuestion =
     language === "hi"
@@ -150,6 +152,7 @@ export function VoiceInterview({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inFlightRef = useRef(false);
+  const sessionVersionRef = useRef(0);
 
   // Check on client mount if user has an earlier saved profile they might optionally load
   useEffect(() => {
@@ -183,6 +186,9 @@ export function VoiceInterview({
   }, [transcript, isRecording]);
 
   const handleResetSession = () => {
+    sessionVersionRef.current += 1;
+    inFlightRef.current = false;
+    setIsProcessing(false);
     stop();
     clearStoredUserProfile();
     setProfile({});
@@ -371,6 +377,19 @@ export function VoiceInterview({
     forceComplete = false,
     acknowledgmentOverride?: string
   ) => {
+    let schemesPool = allSchemes;
+    if (schemesPool.length === 0 && onEnsureSchemes) {
+      try {
+        const ensured = await Promise.race<Scheme[]>([
+          onEnsureSchemes(),
+          new Promise<Scheme[]>((resolve) => setTimeout(() => resolve([]), 2500)),
+        ]);
+        if (Array.isArray(ensured) && ensured.length > 0) {
+          schemesPool = ensured;
+        }
+      } catch {}
+    }
+
     const stateOutput = runIntakeStateMachine({
       userMessage: userText,
       currentProfile: customProfile || profile,
@@ -379,7 +398,7 @@ export function VoiceInterview({
         : null,
       targetSchemeId,
       forceComplete,
-      allSchemes,
+      allSchemes: schemesPool,
       language,
     });
 
@@ -406,6 +425,7 @@ export function VoiceInterview({
 
   const handleAudioSubmit = async (audioBlob: Blob, mimeType: string) => {
     if (inFlightRef.current || isProcessing) return;
+    const requestVersion = sessionVersionRef.current;
     inFlightRef.current = true;
     setIsProcessing(true);
 
@@ -417,6 +437,7 @@ export function VoiceInterview({
     setMessages((prev) => [...prev, { role: "user", text: placeholderText }]);
 
     const replaceAudioPlaceholder = (label: string) => {
+      if (sessionVersionRef.current !== requestVersion) return;
       setMessages((prev) => {
         const copy = [...prev];
         const lastUserIdx = copy.map((m) => m.role).lastIndexOf("user");
@@ -435,6 +456,7 @@ export function VoiceInterview({
     try {
       const reader = new FileReader();
       reader.onloadend = async () => {
+        if (sessionVersionRef.current !== requestVersion) return;
         try {
           const base64Audio = reader.result as string;
           const data = await fetchVoiceProcessWithTimeout({
@@ -445,6 +467,7 @@ export function VoiceInterview({
             target_scheme_id: targetSchemeId,
             language,
           });
+          if (sessionVersionRef.current !== requestVersion) return;
 
           const finalTranscript =
             data.transcript && data.transcript.trim()
@@ -456,21 +479,27 @@ export function VoiceInterview({
           replaceAudioPlaceholder(finalTranscript);
           await processProfileResponse(data, finalTranscript);
         } catch {
+          if (sessionVersionRef.current !== requestVersion) return;
           console.warn("Audio intake fell back cleanly to guided deterministic chips.");
           replaceAudioPlaceholder(language === "hi" ? "🎙️ आवाज संदेश" : "🎙️ Voice message");
           await runLocalDeterministicFallback("", undefined, false, audioRetryAck);
         } finally {
-          inFlightRef.current = false;
-          setIsProcessing(false);
+          if (sessionVersionRef.current === requestVersion) {
+            inFlightRef.current = false;
+            setIsProcessing(false);
+          }
         }
       };
       reader.readAsDataURL(audioBlob);
     } catch {
+      if (sessionVersionRef.current !== requestVersion) return;
       console.warn("Audio read fell back cleanly to guided deterministic chips.");
       replaceAudioPlaceholder(language === "hi" ? "🎙️ आवाज संदेश" : "🎙️ Voice message");
       await runLocalDeterministicFallback("", undefined, false, audioRetryAck);
-      inFlightRef.current = false;
-      setIsProcessing(false);
+      if (sessionVersionRef.current === requestVersion) {
+        inFlightRef.current = false;
+        setIsProcessing(false);
+      }
     }
   };
 
@@ -483,6 +512,7 @@ export function VoiceInterview({
   ) => {
     const trimmed = text.trim();
     if (!trimmed || inFlightRef.current || isProcessing) return;
+    const requestVersion = sessionVersionRef.current;
     inFlightRef.current = true;
 
     setPreviousSavedProfile(null);
@@ -500,9 +530,11 @@ export function VoiceInterview({
         force_complete: Boolean(options.forceComplete),
         language,
       });
+      if (sessionVersionRef.current !== requestVersion) return;
 
       await processProfileResponse(data, trimmed);
     } catch {
+      if (sessionVersionRef.current !== requestVersion) return;
       console.warn("Voice interview fell back cleanly to deterministic intake.");
       await runLocalDeterministicFallback(
         trimmed,
@@ -510,8 +542,10 @@ export function VoiceInterview({
         Boolean(options.forceComplete)
       );
     } finally {
-      inFlightRef.current = false;
-      setIsProcessing(false);
+      if (sessionVersionRef.current === requestVersion) {
+        inFlightRef.current = false;
+        setIsProcessing(false);
+      }
     }
   };
 
@@ -652,8 +686,9 @@ export function VoiceInterview({
           </span>
           <button
             type="button"
+            disabled={isProcessing}
             onClick={handleLoadSavedProfile}
-            className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-[11px] shrink-0 transition-colors cursor-pointer"
+            className="min-h-[44px] px-3 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold rounded-lg text-[11px] shrink-0 transition-colors cursor-pointer"
           >
             {language === "hi" ? "पिछला लोड करें" : "Load Saved"}
           </button>
@@ -661,7 +696,11 @@ export function VoiceInterview({
       )}
 
       {/* Chat Messages Log */}
-      <div className="flex-1 overflow-y-auto space-y-4 mb-4 pr-1 min-h-[260px] max-h-[460px]">
+      <div
+        aria-live="polite"
+        aria-atomic="false"
+        className="flex-1 overflow-y-auto space-y-4 mb-4 pr-1 min-h-[260px] max-h-[460px]"
+      >
         {messages.map((msg, idx) => (
           <div
             key={idx}
@@ -878,8 +917,9 @@ export function VoiceInterview({
               <button
                 key={chip}
                 type="button"
+                disabled={isProcessing}
                 onClick={() => handleChipClick(chip)}
-                className="min-h-[44px] text-xs font-medium bg-white hover:bg-blue-50 hover:text-blue-700 text-slate-800 border border-slate-300 hover:border-blue-400 rounded-full px-3.5 py-2 transition-all shadow-2xs active:scale-95 cursor-pointer"
+                className="min-h-[44px] text-xs font-medium bg-white hover:bg-blue-50 hover:text-blue-700 disabled:opacity-50 text-slate-800 border border-slate-300 hover:border-blue-400 rounded-full px-3.5 py-2 transition-all shadow-2xs active:scale-95 cursor-pointer"
               >
                 {chip}
               </button>
@@ -890,7 +930,10 @@ export function VoiceInterview({
 
       {/* Notice if mic error */}
       {micError && (
-        <div className="mb-2 p-2.5 text-xs bg-amber-50 text-amber-900 border border-amber-200 rounded-xl">
+        <div
+          role="alert"
+          className="mb-2 p-2.5 text-xs bg-amber-50 text-amber-900 border border-amber-200 rounded-xl"
+        >
           {micError}
         </div>
       )}
@@ -921,7 +964,7 @@ export function VoiceInterview({
               e.preventDefault();
               handleUserSubmit(typedInput);
             }}
-            className="flex-1 flex items-center gap-2 min-w-0"
+            className="flex-1 flex flex-wrap items-center gap-2 min-w-0"
           >
             <input
               type="text"

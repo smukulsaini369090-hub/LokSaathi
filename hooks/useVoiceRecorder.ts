@@ -84,6 +84,9 @@ export function useVoiceRecorder(language: "hi" | "en" = "hi") {
   const streamRef = useRef<MediaStream | null>(null);
   const pcmBuffersRef = useRef<Float32Array[]>([]);
   const transcriptRef = useRef<string>("");
+  const startingRef = useRef<boolean>(false);
+  const isRecordingRef = useRef<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -140,7 +143,11 @@ export function useVoiceRecorder(language: "hi" | "en" = "hi") {
     }
 
     // Release microphone hardware tracks & SpeechRecognition cleanly on unmount or language switch
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
+      startingRef.current = false;
+      isRecordingRef.current = false;
       if (recognitionRef.current) {
         try {
           recognitionRef.current.abort();
@@ -167,76 +174,104 @@ export function useVoiceRecorder(language: "hi" | "en" = "hi") {
   }, [language]);
 
   const startRecording = useCallback(async () => {
-    if (isRecording) return;
+    if (isRecordingRef.current || startingRef.current) return;
+    startingRef.current = true;
     setError(null);
     setTranscript("");
     transcriptRef.current = "";
     pcmBuffersRef.current = [];
 
-    // 1. Start Web Audio PCM recorder (100% universal: Brave, Safari, Chrome, Edge)
-    if (navigator.mediaDevices?.getUserMedia) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            channelCount: 1,
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-        });
-        streamRef.current = stream;
+    try {
+      // 1. Start Web Audio PCM recorder (100% universal: Brave, Safari, Chrome, Edge)
+      if (navigator.mediaDevices?.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              channelCount: 1,
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+          });
 
-        const AudioContextClass =
-          window.AudioContext || (window as any).webkitAudioContext;
-        const audioContext = new AudioContextClass();
-        audioContextRef.current = audioContext;
+          if (!isMountedRef.current || !startingRef.current) {
+            stream.getTracks().forEach((track) => track.stop());
+            return;
+          }
 
-        if (audioContext.state === "suspended") {
-          try {
-            await audioContext.resume();
-          } catch {}
+          streamRef.current = stream;
+
+          const AudioContextClass =
+            window.AudioContext || (window as any).webkitAudioContext;
+          if (AudioContextClass) {
+            const audioContext = new AudioContextClass();
+            audioContextRef.current = audioContext;
+
+            if (audioContext.state === "suspended") {
+              try {
+                await audioContext.resume();
+              } catch {}
+            }
+
+            if (!isMountedRef.current || !startingRef.current) {
+              stream.getTracks().forEach((track) => track.stop());
+              try {
+                audioContext.close();
+              } catch {}
+              audioContextRef.current = null;
+              streamRef.current = null;
+              return;
+            }
+
+            const source = audioContext.createMediaStreamSource(stream);
+            // ScriptProcessorNode buffer size 4096
+            const processor = audioContext.createScriptProcessor(4096, 1, 1);
+            processorRef.current = processor;
+
+            processor.onaudioprocess = (e) => {
+              const inputData = e.inputBuffer.getChannelData(0);
+              pcmBuffersRef.current.push(new Float32Array(inputData));
+            };
+
+            source.connect(processor);
+            processor.connect(audioContext.destination);
+          }
+
+          isRecordingRef.current = true;
+          setIsRecording(true);
+        } catch (err: any) {
+          console.warn("Microphone access error:", err);
+          setError(
+            language === "hi"
+              ? "माइक की अनुमति नहीं मिली। कृपया ब्राउज़र सेटिंग्स में माइक चालू करें।"
+              : "Microphone permission denied. Please enable mic access in browser settings."
+          );
+          isRecordingRef.current = false;
+          setIsRecording(false);
+          return;
         }
-
-        const source = audioContext.createMediaStreamSource(stream);
-        // ScriptProcessorNode buffer size 4096
-        const processor = audioContext.createScriptProcessor(4096, 1, 1);
-        processorRef.current = processor;
-
-        processor.onaudioprocess = (e) => {
-          const inputData = e.inputBuffer.getChannelData(0);
-          pcmBuffersRef.current.push(new Float32Array(inputData));
-        };
-
-        source.connect(processor);
-        processor.connect(audioContext.destination);
-
-        setIsRecording(true);
-      } catch (err: any) {
-        console.warn("Microphone access error:", err);
-        setError(
-          language === "hi"
-            ? "माइक की अनुमति नहीं मिली। कृपया ब्राउज़र सेटिंग्स में माइक चालू करें।"
-            : "Microphone permission denied. Please enable mic access in browser settings."
-        );
-        setIsRecording(false);
-        return;
       }
-    }
 
-    // 2. Also start client SpeechRecognition if available
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.lang = language === "hi" ? "hi-IN" : "en-IN";
-        recognitionRef.current.start();
-        setIsRecording(true);
-      } catch (err) {
-        console.warn("SpeechRecognition start notice:", err);
+      // 2. Also start client SpeechRecognition if available
+      if (recognitionRef.current && isMountedRef.current && startingRef.current) {
+        try {
+          recognitionRef.current.lang = language === "hi" ? "hi-IN" : "en-IN";
+          recognitionRef.current.start();
+          isRecordingRef.current = true;
+          setIsRecording(true);
+        } catch (err) {
+          console.warn("SpeechRecognition start notice:", err);
+        }
       }
+    } finally {
+      startingRef.current = false;
     }
   }, [language]);
 
   const stopRecording = useCallback((): Promise<VoiceRecordingResult> => {
     return new Promise((resolve) => {
+      startingRef.current = false;
+      isRecordingRef.current = false;
       setIsRecording(false);
 
       // Stop speech recognition

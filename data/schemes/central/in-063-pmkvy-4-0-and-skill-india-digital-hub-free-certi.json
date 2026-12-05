@@ -16,8 +16,25 @@
   "last_verified": "2026-11-28",
   "source_url": "https://www.skillindiadigital.gov.in",
   "eligibility": {
-    "must_match_all": [],
-    "must_match_none": []
+    "must_match_all": [
+      {
+        "field": "age",
+        "operator": "gte",
+        "value": 15
+      },
+      {
+        "field": "age",
+        "operator": "lte",
+        "value": 45
+      }
+    ],
+    "must_match_none": [
+      {
+        "field": "is_government_employee",
+        "operator": "eq",
+        "value": true
+      }
+    ]
   },
   "eligibility_criteria": {
     "domicile_ncr_rule": "All India (Central scheme applicable across Delhi NCT, Haryana, UP, Punjab, and all states/UTs subject to scheme criteria).",

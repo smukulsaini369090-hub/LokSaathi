@@ -16,7 +16,13 @@
   "last_verified": "2026-11-28",
   "source_url": "https://missionshakti.wcd.gov.in",
   "eligibility": {
-    "must_match_all": [],
+    "must_match_all": [
+      {
+        "field": "gender",
+        "operator": "eq",
+        "value": "female"
+      }
+    ],
     "must_match_none": []
   },
   "eligibility_criteria": {

@@ -5,6 +5,7 @@ interface SchemeLink {
   id: string;
   name: string;
   apply_url: string;
+  source_url: string;
 }
 
 function loadAllSchemeLinks(): SchemeLink[] {
@@ -19,16 +20,13 @@ function loadAllSchemeLinks(): SchemeLink[] {
       if (statSync(fullPath).isDirectory()) {
         walk(fullPath);
       } else if (entry.endsWith(".json")) {
-        try {
-          const scheme = JSON.parse(readFileSync(fullPath, "utf-8"));
-          if (scheme.id && scheme.apply_url) {
-            links.push({
-              id: scheme.id,
-              name: scheme.name.en || scheme.name.hi,
-              apply_url: scheme.apply_url,
-            });
-          }
-        } catch {}
+        const scheme = JSON.parse(readFileSync(fullPath, "utf-8"));
+        links.push({
+          id: scheme.scheme_code || scheme.id || entry,
+          name: scheme.name?.en || scheme.name?.hi || entry,
+          apply_url: scheme.apply_url || "",
+          source_url: scheme.source_url || "",
+        });
       }
     }
   }
@@ -37,27 +35,60 @@ function loadAllSchemeLinks(): SchemeLink[] {
   return links;
 }
 
+async function checkReachable(urlStr: string): Promise<boolean> {
+  try {
+    const res = await fetch(urlStr, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(5000),
+      redirect: "follow",
+    });
+    return res.status < 500;
+  } catch {
+    return false;
+  }
+}
+
 async function verifyLinks() {
-  console.log("🔍 Checking all scheme portal links...");
+  const checkLive = process.argv.includes("--live");
+  console.log(`Checking all scheme portal links (${checkLive ? "syntax + live HEAD" : "strict HTTPS validation"})...`);
   const links = loadAllSchemeLinks();
-  console.log(`Found ${links.length} scheme URLs to verify.\n`);
+  console.log(`Found ${links.length} scheme entries to verify.\n`);
 
   let validCount = 0;
+  let invalidCount = 0;
+  let unreachableCount = 0;
+
   for (const item of links) {
-    try {
-      const url = new URL(item.apply_url);
-      if (url.protocol === "https:") {
-        validCount++;
-        console.log(`✓ [${item.id}] ${item.apply_url}`);
-      } else {
-        console.warn(`⚠ [${item.id}] Insecure protocol: ${item.apply_url}`);
+    for (const rawUrl of [item.apply_url, item.source_url]) {
+      try {
+        const url = new URL(rawUrl);
+        if (url.protocol !== "https:" || !url.hostname.includes(".")) {
+          invalidCount++;
+          console.error(`INVALID [${item.id}] Non-HTTPS or malformed host: ${rawUrl}`);
+        } else {
+          validCount++;
+          if (checkLive) {
+            const ok = await checkReachable(rawUrl);
+            if (!ok) {
+              unreachableCount++;
+              console.warn(`UNREACHABLE [${item.id}] ${rawUrl}`);
+            }
+          }
+        }
+      } catch {
+        invalidCount++;
+        console.error(`INVALID [${item.id}] Unparseable URL: ${rawUrl}`);
       }
-    } catch {
-      console.error(`✗ [${item.id}] Invalid URL format: ${item.apply_url}`);
     }
   }
 
-  console.log(`\n✅ Link format verification complete: ${validCount}/${links.length} links are valid HTTPS URLs.`);
+  console.log(
+    `\nLink audit summary: ${validCount}/${links.length * 2} URLs passed strict HTTPS check (${invalidCount} invalid${checkLive ? `, ${unreachableCount} unreachable` : ""}).`
+  );
+
+  if (invalidCount > 0 || links.length === 0) {
+    process.exitCode = 1;
+  }
 }
 
-verifyLinks();
+void verifyLinks();

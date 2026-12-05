@@ -20,6 +20,7 @@ export function ApiKeyModal({ isOpen, onClose }: ApiKeyModalProps) {
   const [isSuccess, setIsSuccess] = useState(false);
   const [isVerifying, setIsVerifying] = useState(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlightRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -30,6 +31,8 @@ export function ApiKeyModal({ isOpen, onClose }: ApiKeyModalProps) {
   }, []);
 
   useEffect(() => {
+    inFlightRef.current = false;
+    setIsVerifying(false);
     const refresh = () => {
       const stored = getStoredApiKey();
       if (stored) {
@@ -68,6 +71,7 @@ export function ApiKeyModal({ isOpen, onClose }: ApiKeyModalProps) {
   };
 
   const handleVerifyAndSave = async () => {
+    if (inFlightRef.current) return;
     const trimmed = apiKey.trim();
     if (!trimmed) {
       clearStoredApiKey();
@@ -91,6 +95,7 @@ export function ApiKeyModal({ isOpen, onClose }: ApiKeyModalProps) {
       return;
     }
 
+    inFlightRef.current = true;
     setIsVerifying(true);
     setStatusMessage(
       language === "hi" ? "Google AI सर्वर से कुंजी सत्यापित हो रही है..." : "Verifying key with Google AI..."
@@ -110,6 +115,7 @@ export function ApiKeyModal({ isOpen, onClose }: ApiKeyModalProps) {
         setStoredApiKey(trimmed);
         if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
         closeTimerRef.current = setTimeout(() => {
+          inFlightRef.current = false;
           setStatusMessage(null);
           setIsVerifying(false);
           onClose();
@@ -117,11 +123,13 @@ export function ApiKeyModal({ isOpen, onClose }: ApiKeyModalProps) {
       } else {
         setIsSuccess(false);
         setStatusMessage(language === "hi" ? data.message_hi : data.message_en);
+        inFlightRef.current = false;
         setIsVerifying(false);
       }
     } catch {
       // Fallback: save based on valid AIzaSy syntax
       handleSaveDirectly(trimmed);
+      inFlightRef.current = false;
       setIsVerifying(false);
     }
   };

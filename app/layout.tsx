@@ -6,17 +6,16 @@ import { Footer } from "@/components/Footer";
 import { PWAInstallBanner } from "@/components/PWAInstallBanner";
 import { OnboardingGuide } from "@/components/OnboardingGuide";
 
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://lok-saathi.vercel.app";
+
 export const metadata: Metadata = {
-  metadataBase: new URL("https://lok-saathi.vercel.app"),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: "LokSaathi — सरकारी योजना एवं दस्तावेज़ सहायक",
     template: "%s",
   },
   description:
     "अपनी स्थानीय भाषा में बोलकर जानिए सरकारी योजनाओं की पात्रता, असली शुल्क व दस्तावेज़ों का सरल अर्थ।",
-  alternates: {
-    canonical: "/",
-  },
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,

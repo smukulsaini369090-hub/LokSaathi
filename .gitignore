@@ -40,3 +40,28 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# serwist generated service worker build artifacts
+/public/sw.js
+/public/sw.js.map
+/public/swe-worker-*.js
+/public/swe-worker-*.js.map
+
+# >>> ANTIGRAVITY SECURITY SHIELD >>>
+# Environment files
+.env
+.env.*
+!.env.example
+!.env*.example
+
+# Private keys & certificates
+*.key
+certs/*.key
+*.pem
+*.p12
+*.pfx
+
+# SQLite / Local DBs
+*.sqlite
+*.sqlite3
+# <<< ANTIGRAVITY SECURITY SHIELD <<<

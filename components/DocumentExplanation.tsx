@@ -160,7 +160,7 @@ export function DocumentExplanation({
                 {language === "hi" ? "मुख्य विवरण:" : "Key Details:"}
               </span>
             </h4>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {result.key_fields.map((field, idx) => (
                 <div
                   key={idx}

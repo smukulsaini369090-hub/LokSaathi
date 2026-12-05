@@ -16,7 +16,18 @@
   "last_verified": "2026-11-28",
   "source_url": "https://nikshay.in",
   "eligibility": {
-    "must_match_all": [],
+    "must_match_all": [
+      {
+        "field": "has_bank_account",
+        "operator": "eq",
+        "value": true
+      },
+      {
+        "field": "age",
+        "operator": "gte",
+        "value": 0
+      }
+    ],
     "must_match_none": []
   },
   "eligibility_criteria": {

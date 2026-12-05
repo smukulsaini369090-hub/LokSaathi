@@ -16,7 +16,28 @@
   "last_verified": "2026-11-28",
   "source_url": "https://handlooms.nic.in",
   "eligibility": {
-    "must_match_all": [],
+    "must_match_all": [
+      {
+        "field": "age",
+        "operator": "gte",
+        "value": 18
+      },
+      {
+        "field": "occupation",
+        "operator": "includes",
+        "value": [
+          "artisan",
+          "business",
+          "self_employed",
+          "worker"
+        ]
+      },
+      {
+        "field": "has_bank_account",
+        "operator": "eq",
+        "value": true
+      }
+    ],
     "must_match_none": []
   },
   "eligibility_criteria": {

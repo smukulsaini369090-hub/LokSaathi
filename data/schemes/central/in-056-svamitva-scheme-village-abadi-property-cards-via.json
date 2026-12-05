@@ -16,7 +16,13 @@
   "last_verified": "2026-11-28",
   "source_url": "https://svamitva.nic.in",
   "eligibility": {
-    "must_match_all": [],
+    "must_match_all": [
+      {
+        "field": "age",
+        "operator": "gte",
+        "value": 18
+      }
+    ],
     "must_match_none": []
   },
   "eligibility_criteria": {

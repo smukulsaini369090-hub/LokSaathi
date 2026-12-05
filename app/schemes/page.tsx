@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { VoiceInterview } from "@/components/VoiceInterview";
 import { SchemeCard } from "@/components/SchemeCard";
 import { useLanguage } from "@/components/LanguageContext";
@@ -40,6 +40,7 @@ export default function SchemesPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [visibleCount, setVisibleCount] = useState(24);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(false);
+  const catalogFetchPromiseRef = useRef<Promise<Scheme[]> | null>(null);
 
   useEffect(() => {
     setVisibleCount(24);
@@ -50,31 +51,40 @@ export default function SchemesPage() {
     return detectSchemeRedirect(searchQuery);
   }, [searchQuery]);
 
-  // Fetch all schemes on mount or when switching to catalog
-  useEffect(() => {
-    let isMounted = true;
-    async function loadSchemes() {
-      if (allSchemes.length > 0) return;
+  const ensureCatalogSchemes = useCallback(async (): Promise<Scheme[]> => {
+    if (allSchemes.length > 0) return allSchemes;
+    if (catalogFetchPromiseRef.current) return catalogFetchPromiseRef.current;
+
+    const promise = (async () => {
       setIsLoadingCatalog(true);
       try {
         const res = await fetch("/api/schemes");
         if (res.ok) {
           const data = await res.json();
-          if (isMounted && Array.isArray(data.schemes)) {
+          if (Array.isArray(data.schemes)) {
             setAllSchemes(data.schemes);
+            return data.schemes as Scheme[];
           }
         }
       } catch (err) {
         console.error("Failed to load catalog schemes:", err);
       } finally {
-        if (isMounted) setIsLoadingCatalog(false);
+        setIsLoadingCatalog(false);
+        catalogFetchPromiseRef.current = null;
       }
+      return [];
+    })();
+
+    catalogFetchPromiseRef.current = promise;
+    return promise;
+  }, [allSchemes]);
+
+  // Lazy-load 519-scheme catalog payload ONLY when user opens Catalog tab (keeps initial 2G load light)
+  useEffect(() => {
+    if (activeTab === "catalog" && allSchemes.length === 0) {
+      void ensureCatalogSchemes();
     }
-    loadSchemes();
-    return () => {
-      isMounted = false;
-    };
-  }, [allSchemes.length]);
+  }, [activeTab, allSchemes.length, ensureCatalogSchemes]);
 
   const handleProfileComplete = (
     completedProfile: UserProfile,
@@ -82,7 +92,49 @@ export default function SchemesPage() {
   ) => {
     setProfile(completedProfile);
     setMatches(matchedSchemes);
+    if (typeof window !== "undefined" && window.history?.pushState) {
+      try {
+        window.history.pushState(
+          { ...(window.history.state || {}), loksaathiSchemesView: "results" },
+          ""
+        );
+      } catch {}
+    }
   };
+
+  const handleSelectTab = (tab: "assistant" | "catalog") => {
+    setActiveTab(tab);
+    if (
+      tab === "catalog" &&
+      typeof window !== "undefined" &&
+      window.history?.pushState &&
+      window.history.state?.loksaathiSchemesView !== "catalog"
+    ) {
+      try {
+        window.history.pushState(
+          { ...(window.history.state || {}), loksaathiSchemesView: "catalog" },
+          ""
+        );
+      } catch {}
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handlePopState = (e: PopStateEvent) => {
+      const view = e.state?.loksaathiSchemesView;
+      if (view === "catalog") {
+        setActiveTab("catalog");
+      } else if (view === "results") {
+        setActiveTab("assistant");
+      } else {
+        setActiveTab("assistant");
+        setMatches(null);
+      }
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   const handleReset = () => {
     setProfile(null);
@@ -138,7 +190,7 @@ export default function SchemesPage() {
         <div className="flex bg-gray-100 p-1 rounded-2xl shadow-inner">
           <button
             type="button"
-            onClick={() => setActiveTab("assistant")}
+            onClick={() => handleSelectTab("assistant")}
             className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 ${
               activeTab === "assistant"
                 ? "bg-white text-blue-700 shadow-sm"
@@ -155,7 +207,7 @@ export default function SchemesPage() {
 
           <button
             type="button"
-            onClick={() => setActiveTab("catalog")}
+            onClick={() => handleSelectTab("catalog")}
             className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 ${
               activeTab === "catalog"
                 ? "bg-white text-blue-700 shadow-sm"
@@ -216,6 +268,7 @@ export default function SchemesPage() {
               language={language}
               onProfileComplete={handleProfileComplete}
               allSchemes={allSchemes}
+              onEnsureSchemes={ensureCatalogSchemes}
             />
           )}
 
@@ -390,7 +443,7 @@ export default function SchemesPage() {
 
           {/* Schemes Results Counter */}
           <div className="flex items-center justify-between text-xs text-gray-500 pt-1">
-            <span>
+            <span aria-live="polite">
               {language === "hi"
                 ? `कुल ${allSchemes.length} में से ${filteredSchemes.length} योजनाएं मिलीं (${Math.min(visibleCount, filteredSchemes.length)} प्रदर्शित)`
                 : `Showing ${Math.min(visibleCount, filteredSchemes.length)} of ${filteredSchemes.length} matched (${allSchemes.length} total)`}

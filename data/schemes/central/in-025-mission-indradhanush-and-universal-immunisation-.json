@@ -16,7 +16,18 @@
   "last_verified": "2026-11-28",
   "source_url": "https://uwin.mohfw.gov.in",
   "eligibility": {
-    "must_match_all": [],
+    "must_match_all": [
+      {
+        "field": "age",
+        "operator": "gte",
+        "value": 0
+      },
+      {
+        "field": "age",
+        "operator": "lte",
+        "value": 45
+      }
+    ],
     "must_match_none": []
   },
   "eligibility_criteria": {

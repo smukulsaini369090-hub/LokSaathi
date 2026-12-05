@@ -16,7 +16,18 @@
   "last_verified": "2026-11-28",
   "source_url": "https://nalsa.gov.in",
   "eligibility": {
-    "must_match_all": [],
+    "must_match_all": [
+      {
+        "field": "age",
+        "operator": "gte",
+        "value": 18
+      },
+      {
+        "field": "annual_income_inr",
+        "operator": "lte",
+        "value": 300000
+      }
+    ],
     "must_match_none": []
   },
   "eligibility_criteria": {

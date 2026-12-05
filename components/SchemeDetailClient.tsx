@@ -15,12 +15,13 @@ import { EligibilityBadge } from "@/components/EligibilityBadge";
 import { EligibilityChecker } from "@/components/EligibilityChecker";
 import { AntiDalalShield } from "@/components/AntiDalalShield";
 import { ensureSafeHttpUrl } from "@/lib/anti-dalal";
-import { translateDocumentName } from "@/lib/document-guides";
+import { translateDocumentName } from "@/lib/document-labels";
 import type { Scheme } from "@/lib/scheme-types";
 
 interface SchemeDetailClientProps {
   scheme: Scheme;
-  allSchemes: Scheme[];
+  alternativeSchemes?: Scheme[];
+  allSchemes?: Scheme[];
 }
 
 const STATE_BADGES: Record<string, { hi: string; en: string }> = {
@@ -32,8 +33,10 @@ const STATE_BADGES: Record<string, { hi: string; en: string }> = {
 
 export function SchemeDetailClient({
   scheme,
+  alternativeSchemes,
   allSchemes,
 }: SchemeDetailClientProps) {
+  const candidateAlternatives = alternativeSchemes ?? allSchemes ?? [];
   const { language } = useLanguage();
   const { speak, stop, isPlaying, prewarmTTS } = useSpeechSynthesis();
 
@@ -216,14 +219,21 @@ export function SchemeDetailClient({
 
         {/* Verification Metadata Strip */}
         <div className="p-4 bg-gray-50 border border-gray-200 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-xs text-gray-700">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>
-              <span className="font-semibold text-gray-900">
-                {language === "hi" ? "अंतिम सत्यापन:" : "Last Verified:"}
-              </span>{" "}
-              {scheme.last_verified}
-            </span>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>
+                <span className="font-semibold text-gray-900">
+                  {language === "hi" ? "अंतिम सत्यापन:" : "Last Verified:"}
+                </span>{" "}
+                {scheme.last_verified}
+              </span>
+            </div>
+            {scheme.deadline && (
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-semibold border border-amber-200">
+                {language === "hi" ? "अंतिम तिथि:" : "Deadline:"} {scheme.deadline}
+              </span>
+            )}
           </div>
           {verifiedDomain && (
             <span className="font-semibold text-slate-600">
@@ -238,7 +248,7 @@ export function SchemeDetailClient({
           <EligibilityChecker
             id="eligibility-check"
             scheme={scheme}
-            allSchemes={allSchemes}
+            alternativeSchemes={candidateAlternatives}
           />
         </div>
 

@@ -410,6 +410,20 @@ export function DocumentScanner({
         }}
       />
 
+      <div className="sr-only" aria-live="polite">
+        {isProcessing
+          ? processStep
+          : imagePreviewUrl && !result && masks.length > 0
+          ? language === "hi"
+            ? `${masks.length} गोपनीय हिस्से ढके गए`
+            : `${masks.length} sensitive areas covered`
+          : result
+          ? language === "hi"
+            ? "दस्तावेज़ का विश्लेषण तैयार है"
+            : "Document analysis is ready"
+          : error || ""}
+      </div>
+
       {/* Mode Selector Toggle */}
       {!imagePreviewUrl && !result && (
         <div className="flex bg-gray-100 p-1 rounded-2xl mb-5 shadow-inner">

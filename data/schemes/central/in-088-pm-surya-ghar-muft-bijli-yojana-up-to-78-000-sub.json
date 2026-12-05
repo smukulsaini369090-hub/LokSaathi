@@ -16,7 +16,18 @@
   "last_verified": "2026-11-28",
   "source_url": "https://pmsuryaghar.gov.in",
   "eligibility": {
-    "must_match_all": [],
+    "must_match_all": [
+      {
+        "field": "age",
+        "operator": "gte",
+        "value": 18
+      },
+      {
+        "field": "has_bank_account",
+        "operator": "eq",
+        "value": true
+      }
+    ],
     "must_match_none": []
   },
   "eligibility_criteria": {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
   Bookmark,
@@ -17,7 +17,7 @@ import { EligibilityBadge } from "@/components/EligibilityBadge";
 import { useSpeechSynthesis } from "@/hooks/useSpeechSynthesis";
 import { isSchemeSaved, saveScheme, removeScheme } from "@/lib/offline";
 import { ensureSafeHttpUrl } from "@/lib/anti-dalal";
-import { translateDocumentName } from "@/lib/document-guides";
+import { translateDocumentName } from "@/lib/document-labels";
 import type { SchemeMatch } from "@/lib/scheme-matcher";
 
 interface SchemeCardProps {
@@ -35,6 +35,8 @@ export function SchemeCard({
 }: SchemeCardProps) {
   const { scheme, match_confidence, match_reason_hi, match_reason_en } = match;
   const [saved, setSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const saveLockRef = useRef(false);
   const { speak, stop, isPlaying } = useSpeechSynthesis();
 
   const schemeName = language === "hi" ? scheme.name.hi : scheme.name.en;
@@ -48,14 +50,22 @@ export function SchemeCard({
   }, [scheme.id]);
 
   const handleSaveToggle = async () => {
-    if (saved) {
-      await removeScheme(scheme.id);
-      setSaved(false);
-      if (onRemove) onRemove(scheme.id);
-    } else {
-      await saveScheme(match);
-      setSaved(true);
-      if (onSave) onSave(match);
+    if (saveLockRef.current) return;
+    saveLockRef.current = true;
+    setIsSaving(true);
+    try {
+      if (saved) {
+        await removeScheme(scheme.id);
+        setSaved(false);
+        if (onRemove) onRemove(scheme.id);
+      } else {
+        await saveScheme(match);
+        setSaved(true);
+        if (onSave) onSave(match);
+      }
+    } finally {
+      saveLockRef.current = false;
+      setIsSaving(false);
     }
   };
 
@@ -70,10 +80,13 @@ export function SchemeCard({
 
   const handleWhatsAppShare = () => {
     const detailUrl = `https://lok-saathi.vercel.app/schemes/${scheme.id}`;
+    const docsText = (scheme.documents_required || [])
+      .map((doc) => translateDocumentName(doc, language))
+      .join(", ");
     const shareText =
       language === "hi"
-        ? `🏛️ *${scheme.name.hi}*\n💰 *लाभ:* ${scheme.benefit.summary_hi}\n📄 *ज़रूरी कागज़:* ${scheme.documents_required.join(", ")}\n\n✅ *लोकसाथी पर पात्रता और आवेदन देखें:*\n${detailUrl}`
-        : `🏛️ *${scheme.name.en}*\n💰 *Benefit:* ${scheme.benefit.summary_en}\n📄 *Required Documents:* ${scheme.documents_required.join(", ")}\n\n✅ *Check eligibility & apply on LokSaathi:*\n${detailUrl}`;
+        ? `🏛️ *${scheme.name.hi}*\n💰 *लाभ:* ${scheme.benefit.summary_hi}\n📄 *ज़रूरी कागज़:* ${docsText}\n\n✅ *लोकसाथी पर पात्रता और आवेदन देखें:*\n${detailUrl}`
+        : `🏛️ *${scheme.name.en}*\n💰 *Benefit:* ${scheme.benefit.summary_en}\n📄 *Required Documents:* ${docsText}\n\n✅ *Check eligibility & apply on LokSaathi:*\n${detailUrl}`;
 
     const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`;
     window.open(waUrl, "_blank", "noopener,noreferrer");
@@ -123,7 +136,7 @@ export function SchemeCard({
               type="button"
               onClick={handleAudioPlayback}
               aria-label={isPlaying ? "रोकें (Stop audio)" : "सुनें (Listen to scheme details)"}
-              className="p-2 rounded-full text-blue-600 hover:bg-blue-50 transition-colors"
+              className="min-w-[44px] min-h-[44px] p-2.5 flex items-center justify-center rounded-full text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
               title={language === "hi" ? "योजना विवरण सुनें" : "Listen in audio"}
             >
               {isPlaying ? (
@@ -137,11 +150,13 @@ export function SchemeCard({
             <button
               type="button"
               onClick={handleSaveToggle}
+              disabled={isSaving}
+              aria-pressed={saved}
               aria-label={saved ? "सहेजी गई (Saved)" : "सहेजें (Save scheme offline)"}
-              className={`p-2 rounded-full transition-colors ${
+              className={`min-w-[44px] min-h-[44px] p-2.5 flex items-center justify-center rounded-full transition-colors cursor-pointer disabled:opacity-60 ${
                 saved
                   ? "text-blue-600 bg-blue-50"
-                  : "text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+                  : "text-gray-500 hover:text-gray-800 hover:bg-gray-100"
               }`}
               title={
                 saved
@@ -211,11 +226,11 @@ export function SchemeCard({
       </div>
 
       {/* Action Footer: Check Eligibility + Apply Link + WhatsApp Share */}
-      <div className="pt-3 border-t border-gray-100 flex items-center justify-between gap-2">
+      <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
         <Link
           href={`/schemes/${scheme.id}#eligibility-check`}
           prefetch={false}
-          className="inline-flex items-center justify-center gap-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold py-2.5 px-3 rounded-xl border border-emerald-200 transition-colors shadow-2xs"
+          className="min-h-[44px] inline-flex items-center justify-center gap-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold py-2.5 px-3 rounded-xl border border-emerald-200 transition-colors shadow-2xs"
           title={language === "hi" ? "पात्रता जांचें" : "Check Eligibility"}
         >
           <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
@@ -226,7 +241,7 @@ export function SchemeCard({
           href={ensureSafeHttpUrl(scheme.apply_url, scheme.source_url)}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex-1 inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold py-2.5 px-3 rounded-xl transition-colors shadow-sm"
+          className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold py-2.5 px-3 rounded-xl transition-colors shadow-sm"
         >
           <span>{language === "hi" ? "आवेदन करें" : "Apply"}</span>
           <ExternalLink className="w-3.5 h-3.5" />
@@ -240,7 +255,7 @@ export function SchemeCard({
               ? "व्हाट्सएप पर शेयर करें"
               : "Share on WhatsApp"
           }
-          className="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold py-2.5 px-3 rounded-xl transition-colors shadow-sm"
+          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold py-2.5 px-3 rounded-xl transition-colors shadow-sm cursor-pointer"
           title="WhatsApp Share"
         >
           <Share2 className="w-3.5 h-3.5" />
