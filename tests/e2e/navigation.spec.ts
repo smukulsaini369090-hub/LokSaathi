@@ -57,4 +57,53 @@ test.describe("LokSaathi PWA Navigation & Core Flows", () => {
     await expect(hiBtn).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText(/योजना खोजें/i).first()).toBeVisible();
   });
+
+  test("All Schemes tab supports offline typo-tolerant Orama search and 390px/1440px responsive layout with zero page errors", async ({
+    page,
+    context,
+  }) => {
+    const pageErrors: string[] = [];
+    const onlineConsoleErrors: string[] = [];
+    let isOfflinePhase = false;
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error" && !isOfflinePhase) {
+        onlineConsoleErrors.push(msg.text());
+      }
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/schemes");
+    const catalogTab = page.getByRole("button", { name: /सभी योजनाएं|All Schemes/i });
+    const schemesResponsePromise = page.waitForResponse(
+      (res) => res.url().includes("/api/schemes") && res.status() === 200
+    );
+    await catalogTab.click();
+    await schemesResponsePromise;
+    await expect(page.getByPlaceholder(/योजना का नाम खोजें|Search schemes/i)).toBeVisible();
+    await expect(page.getByText(/519/).first()).toBeVisible({ timeout: 10000 });
+
+    const mobileOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(mobileOverflow).toBe(false);
+
+    // Switch browser context offline and verify typo-tolerant Orama search continues locally
+    isOfflinePhase = true;
+    await context.setOffline(true);
+    const searchInput = page.getByPlaceholder(/योजना का नाम खोजें|Search schemes/i);
+    await searchInput.fill("kishan");
+    await expect(page.getByText(/पीएम-किसान|PM-KISAN/i).first()).toBeVisible();
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const desktopOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(desktopOverflow).toBe(false);
+
+    await context.setOffline(false);
+
+    expect(onlineConsoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
 });

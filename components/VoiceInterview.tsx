@@ -551,7 +551,7 @@ export function VoiceInterview({
 
   const handleChipClick = (value: string) => {
     const cleanValue = value
-      .replace(/^[📍🏛️🌾📚💼👷👩👨🛒🔍🎂💰🏷️🔑🇮🇳]\s*/u, "")
+      .replace(/^(?:📍|🏛️|🌾|📚|💼|👷|👩|👨|🛒|🔍|🎂|💰|🏷️|🔑|🇮🇳)\s*/u, "")
       .trim();
     if (
       cleanValue.includes("सभी उपयुक्त योजनाएं") ||

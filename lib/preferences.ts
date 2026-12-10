@@ -240,7 +240,9 @@ export async function requestMicrophonePermission(): Promise<PermissionChoice> {
 
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    stream.getTracks().forEach((track) => track.stop());
+    for (const track of stream.getTracks()) {
+      track.stop();
+    }
     savePreferenceUpdate({ mic: "allowed" });
     return "allowed";
   } catch (err: any) {

@@ -3,15 +3,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mockGenerateContent = vi.fn();
 const mockGenerateContentStream = vi.fn();
 
-vi.mock("@google/generative-ai", () => {
+vi.mock("@google/genai", () => {
   return {
-    GoogleGenerativeAI: class MockGoogleGenerativeAI {
-      getGenerativeModel() {
-        return {
-          generateContent: mockGenerateContent,
-          generateContentStream: mockGenerateContentStream,
-        };
-      }
+    GoogleGenAI: class MockGoogleGenAI {
+      models = {
+        generateContent: mockGenerateContent,
+        generateContentStream: mockGenerateContentStream,
+      };
     },
   };
 });
@@ -23,14 +21,11 @@ describe("Gemini Client & AI Service", () => {
 
   it("extractUserProfile extracts fields and returns next question", async () => {
     mockGenerateContent.mockResolvedValueOnce({
-      response: {
-        text: () =>
-          JSON.stringify({
-            profile_updates: { state: "up", age: 35, occupation: ["farmer"] },
-            next_question: "आपकी वार्षिक आय लगभग कितनी है?",
-            is_complete: false,
-          }),
-      },
+      text: JSON.stringify({
+        profile_updates: { state: "up", age: 35, occupation: ["farmer"] },
+        next_question: "आपकी वार्षिक आय लगभग कितनी है?",
+        is_complete: false,
+      }),
     });
 
     const { extractUserProfile } = await import("@/lib/gemini");
@@ -49,26 +44,23 @@ describe("Gemini Client & AI Service", () => {
 
   it("explainDocument extracts structured document information", async () => {
     mockGenerateContent.mockResolvedValueOnce({
-      response: {
-        text: () =>
-          JSON.stringify({
-            document_type: "बिजली बिल (Electricity Bill)",
-            summary: "यह उत्तर प्रदेश पावर कारपोरेशन का बिजली बिल है।",
-            key_fields: [
-              { label: "उपभोक्ता नाम", value: "राम कुमार", importance: "normal" },
-              { label: "देय राशि", value: "₹1,240", importance: "critical" },
-            ],
-            action_items: [
-              {
-                task: "अंतिम तिथि से पहले ₹1,240 का भुगतान करें",
-                deadline: "2026-12-15",
-                urgency: "high",
-              },
-            ],
-            warnings: [],
-            full_explanation: "यह बिल नियमित घरेलू बिजली कनेक्शन का है।",
-          }),
-      },
+      text: JSON.stringify({
+        document_type: "बिजली बिल (Electricity Bill)",
+        summary: "यह उत्तर प्रदेश पावर कारपोरेशन का बिजली बिल है।",
+        key_fields: [
+          { label: "उपभोक्ता नाम", value: "राम कुमार", importance: "normal" },
+          { label: "देय राशि", value: "₹1,240", importance: "critical" },
+        ],
+        action_items: [
+          {
+            task: "अंतिम तिथि से पहले ₹1,240 का भुगतान करें",
+            deadline: "2026-12-15",
+            urgency: "high",
+          },
+        ],
+        warnings: [],
+        full_explanation: "यह बिल नियमित घरेलू बिजली कनेक्शन का है।",
+      }),
     });
 
     const { explainDocument } = await import("@/lib/gemini");
@@ -80,12 +72,12 @@ describe("Gemini Client & AI Service", () => {
   });
 
   it("generateSchemeExplanation streams text chunks", async () => {
-    mockGenerateContentStream.mockResolvedValueOnce({
-      stream: (async function* () {
-        yield { text: () => "पीएम-किसान योजना के तहत " };
-        yield { text: () => "आपको ₹6,000 वार्षिक मिलेंगे।" };
-      })(),
-    });
+    mockGenerateContentStream.mockResolvedValueOnce(
+      (async function* () {
+        yield { text: "पीएम-किसान योजना के तहत " };
+        yield { text: "आपको ₹6,000 वार्षिक मिलेंगे।" };
+      })()
+    );
 
     const { generateSchemeExplanation } = await import("@/lib/gemini");
     const stream = generateSchemeExplanation([], { state: "up" }, "hi");

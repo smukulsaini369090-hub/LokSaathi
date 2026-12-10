@@ -24,6 +24,7 @@ import Link from "next/link";
 import type { UserProfile, SchemeMatch } from "@/lib/scheme-matcher";
 import type { Scheme } from "@/lib/scheme-types";
 import { detectSchemeRedirect } from "@/lib/scheme-redirects";
+import { searchSchemesCatalog } from "@/lib/scheme-search";
 
 export default function SchemesPage() {
   const { language } = useLanguage();
@@ -141,46 +142,9 @@ export default function SchemesPage() {
     setMatches(null);
   };
 
-  // Client-side instant filtering (0 API Calls)
+  // Client-side instant bilingual Orama search & filtering (0 API Calls)
   const filteredSchemes = useMemo(() => {
-    return allSchemes.filter((scheme) => {
-      // 1. State filter
-      if (selectedState !== "all") {
-        if (selectedState === "central") {
-          if (scheme.state) return false;
-        } else if (scheme.state !== selectedState) {
-          return false;
-        }
-      }
-
-      // 2. Category filter (all 12 Master Index categories + legacy aliases)
-      if (selectedCategory !== "all") {
-        if (scheme.category) {
-          if (scheme.category !== selectedCategory) return false;
-        } else {
-          return false;
-        }
-      }
-
-      // 3. Keyword / Scheme Code Search
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase().trim();
-        const matchesCode = scheme.scheme_code?.toLowerCase().includes(query);
-        const matchesDept = scheme.department?.toLowerCase().includes(query);
-        const matchesName =
-          scheme.name.hi.toLowerCase().includes(query) ||
-          scheme.name.en.toLowerCase().includes(query);
-        const matchesBenefit =
-          scheme.benefit.summary_hi.toLowerCase().includes(query) ||
-          scheme.benefit.summary_en.toLowerCase().includes(query);
-        const matchesDoc = scheme.documents_required?.some((d) =>
-          d.toLowerCase().includes(query)
-        );
-        return Boolean(matchesCode || matchesDept || matchesName || matchesBenefit || matchesDoc);
-      }
-
-      return true;
-    });
+    return searchSchemesCatalog(allSchemes, searchQuery, selectedState, selectedCategory);
   }, [allSchemes, selectedState, selectedCategory, searchQuery]);
 
   return (

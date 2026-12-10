@@ -6,13 +6,11 @@ vi.mock("@/lib/rate-limit", () => ({
 }));
 
 const mockGenerateContent = vi.fn();
-vi.mock("@google/generative-ai", () => ({
-  GoogleGenerativeAI: class MockGoogleGenerativeAI {
-    getGenerativeModel() {
-      return {
-        generateContent: mockGenerateContent,
-      };
-    }
+vi.mock("@google/genai", () => ({
+  GoogleGenAI: class MockGoogleGenAI {
+    models = {
+      generateContent: mockGenerateContent,
+    };
   },
 }));
 

@@ -19,9 +19,7 @@ export function findPIIRegions(text: string): PIIRegion[] {
   const regions: PIIRegion[] = [];
 
   // Find Aadhaar matches
-  let match: RegExpExecArray | null;
-  const aadhaarRegex = new RegExp(AADHAAR_REGEX);
-  while ((match = aadhaarRegex.exec(text)) !== null) {
+  for (const match of text.matchAll(new RegExp(AADHAAR_REGEX))) {
     regions.push({
       type: "aadhaar",
       match: match[0],
@@ -31,8 +29,7 @@ export function findPIIRegions(text: string): PIIRegion[] {
   }
 
   // Find PAN matches
-  const panRegex = new RegExp(PAN_REGEX);
-  while ((match = panRegex.exec(text)) !== null) {
+  for (const match of text.matchAll(new RegExp(PAN_REGEX))) {
     regions.push({
       type: "pan",
       match: match[0],
@@ -42,8 +39,7 @@ export function findPIIRegions(text: string): PIIRegion[] {
   }
 
   // Find Phone matches (excluding any that overlap with already matched Aadhaar/PAN)
-  const phoneRegex = new RegExp(PHONE_REGEX);
-  while ((match = phoneRegex.exec(text)) !== null) {
+  for (const match of text.matchAll(new RegExp(PHONE_REGEX))) {
     const start = match.index;
     const end = match.index + match[0].length;
     const overlaps = regions.some(

@@ -481,7 +481,7 @@ export function OnboardingGuide({
         {/* Footer Navigation Bar */}
         <div className="px-5 py-4 border-t border-slate-100 bg-slate-50/90 flex flex-wrap items-center justify-between gap-3">
           {/* Progress dots */}
-          <div className="flex items-center gap-1" role="group" aria-label={language === "hi" ? "चरण संकेतक" : "Step indicators"}>
+          <fieldset className="flex items-center gap-1 border-0 p-0 m-0" aria-label={language === "hi" ? "चरण संकेतक" : "Step indicators"}>
             {steps.map((_, idx) => (
               <button
                 key={idx}
@@ -497,7 +497,7 @@ export function OnboardingGuide({
                 />
               </button>
             ))}
-          </div>
+          </fieldset>
 
           {/* Action buttons */}
           <div className="flex items-center gap-2">

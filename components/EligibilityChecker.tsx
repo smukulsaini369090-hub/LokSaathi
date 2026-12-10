@@ -277,10 +277,10 @@ export function EligibilityChecker({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* State Picker */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              <p id="elig-state-label" className="block text-xs font-bold text-slate-700 mb-1.5">
                 {language === "hi" ? "1. निवास राज्य (State)" : "1. Residence State"}
-              </label>
-              <div className="flex flex-wrap gap-1.5">
+              </p>
+              <div role="group" aria-labelledby="elig-state-label" className="flex flex-wrap gap-1.5">
                 {[
                   { id: "punjab", name: language === "hi" ? "पंजाब" : "Punjab" },
                   { id: "up", name: language === "hi" ? "उत्तर प्रदेश" : "UP" },
@@ -306,10 +306,10 @@ export function EligibilityChecker({
 
             {/* Gender Picker */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              <p id="elig-gender-label" className="block text-xs font-bold text-slate-700 mb-1.5">
                 {language === "hi" ? "2. लिंग (Gender)" : "2. Gender"}
-              </label>
-              <div className="flex flex-wrap gap-1.5">
+              </p>
+              <div role="group" aria-labelledby="elig-gender-label" className="flex flex-wrap gap-1.5">
                 {[
                   { id: "female", name: language === "hi" ? "महिला (Female)" : "Female" },
                   { id: "male", name: language === "hi" ? "पुरुष (Male)" : "Male" },
@@ -333,11 +333,12 @@ export function EligibilityChecker({
 
             {/* Age Input */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              <label htmlFor="elig-age-input" className="block text-xs font-bold text-slate-700 mb-1.5">
                 {language === "hi" ? "3. आयु (Age in Years)" : "3. Age (Years)"}
               </label>
               <div className="flex flex-wrap items-center gap-2">
                 <input
+                  id="elig-age-input"
                   type="number"
                   min="0"
                   max="120"
@@ -368,11 +369,12 @@ export function EligibilityChecker({
 
             {/* Annual Income Input */}
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              <label htmlFor="elig-income-input" className="block text-xs font-bold text-slate-700 mb-1.5">
                 {language === "hi" ? "4. पारिवारिक वार्षिक आय (Annual Income ₹)" : "4. Annual Income (₹)"}
               </label>
               <div className="flex flex-wrap items-center gap-2">
                 <input
+                  id="elig-income-input"
                   type="number"
                   min="0"
                   step="10000"
@@ -408,10 +410,10 @@ export function EligibilityChecker({
 
             {/* Occupation Picker */}
             <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              <p id="elig-occupation-label" className="block text-xs font-bold text-slate-700 mb-1.5">
                 {language === "hi" ? "5. व्यवसाय / कार्य (Occupation)" : "5. Primary Occupation"}
-              </label>
-              <div className="flex flex-wrap gap-1.5">
+              </p>
+              <div role="group" aria-labelledby="elig-occupation-label" className="flex flex-wrap gap-1.5">
                 {[
                   { id: "farmer", name: language === "hi" ? "🌾 किसान" : "🌾 Farmer" },
                   { id: "student", name: language === "hi" ? "📚 छात्र / विद्यार्थी" : "📚 Student" },
@@ -450,10 +452,10 @@ export function EligibilityChecker({
 
             {/* Social Category Picker */}
             <div className="sm:col-span-2">
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+              <p id="elig-category-label" className="block text-xs font-bold text-slate-700 mb-1.5">
                 {language === "hi" ? "6. सामाजिक वर्ग (Category)" : "6. Category"}
-              </label>
-              <div className="flex flex-wrap gap-1.5">
+              </p>
+              <div role="group" aria-labelledby="elig-category-label" className="flex flex-wrap gap-1.5">
                 {[
                   { id: "general", name: language === "hi" ? "सामान्य (General)" : "General" },
                   { id: "obc", name: language === "hi" ? "अन्य पिछड़ा वर्ग (OBC)" : "OBC" },

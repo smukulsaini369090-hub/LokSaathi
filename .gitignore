@@ -65,3 +65,7 @@ certs/*.key
 *.sqlite
 *.sqlite3
 # <<< ANTIGRAVITY SECURITY SHIELD <<<
+# Antigravity 4-ID Handoff & Local Test Caches
+.agents/HANDOFF.md
+.agents/_legacy_archive/
+.vitest/

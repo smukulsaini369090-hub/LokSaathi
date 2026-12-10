@@ -121,7 +121,9 @@ export default function HelpCenterPage() {
       }
 
       // Release hardware streams immediately after successful test
-      stream.getTracks().forEach((track) => track.stop());
+      for (const track of stream.getTracks()) {
+        track.stop();
+      }
       setMediaCheckStatus("allowed");
     } catch (err: any) {
       console.warn("Media permission test rejected:", err);

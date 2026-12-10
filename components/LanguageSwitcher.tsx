@@ -7,10 +7,9 @@ export function LanguageSwitcher() {
   const { language, setLanguage } = useLanguage();
 
   return (
-    <div
-      role="group"
+    <fieldset
       aria-label="भाषा चुनें / Select Language"
-      className="inline-flex items-center p-0.5 bg-slate-100 rounded-full border border-slate-200 shadow-2xs"
+      className="inline-flex items-center p-0.5 bg-slate-100 rounded-full border border-slate-200 shadow-2xs m-0"
     >
       <button
         type="button"
@@ -36,6 +35,6 @@ export function LanguageSwitcher() {
       >
         English
       </button>
-    </div>
+    </fieldset>
   );
 }

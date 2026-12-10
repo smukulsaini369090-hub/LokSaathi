@@ -3,13 +3,11 @@ import { NextRequest } from "next/server";
 
 const mockGenerateContent = vi.fn();
 
-vi.mock("@google/generative-ai", () => ({
-  GoogleGenerativeAI: class MockGoogleGenerativeAI {
-    getGenerativeModel() {
-      return {
-        generateContent: mockGenerateContent,
-      };
-    }
+vi.mock("@google/genai", () => ({
+  GoogleGenAI: class MockGoogleGenAI {
+    models = {
+      generateContent: mockGenerateContent,
+    };
   },
 }));
 
@@ -114,15 +112,12 @@ describe("Zero-Card Multi-Provider Server Fallback & Citizen Privacy", () => {
       .mockRejectedValueOnce(new Error("CF timeout"))
       .mockResolvedValueOnce({ ok: false, status: 429, text: async () => "Groq rate limit" });
     mockGenerateContent.mockResolvedValueOnce({
-      response: {
-        text: () =>
-          JSON.stringify({
-            profile_updates: { state: "punjab", age: 55 },
-            next_question: "आपकी सालाना आय कितनी है?",
-            suggested_chips: ["₹1 लाख से कम"],
-            is_complete: false,
-          }),
-      },
+      text: JSON.stringify({
+        profile_updates: { state: "punjab", age: 55 },
+        next_question: "आपकी सालाना आय कितनी है?",
+        suggested_chips: ["₹1 लाख से कम"],
+        is_complete: false,
+      }),
     });
 
     const res3 = await extractUserProfile("Main Punjab se hu, umar 55 saal", [], "hi");
@@ -280,7 +275,7 @@ describe("Zero-Card Multi-Provider Server Fallback & Citizen Privacy", () => {
   it("throws DOC_EXPLANATION_PARSE_FAILED instead of returning degraded fallback object on non-JSON LLM output", async () => {
     process.env.GEMINI_API_KEY = "AIzaSyServerQuotaKey1234567890abcdef";
     mockGenerateContent.mockResolvedValueOnce({
-      response: { text: () => "Sorry, I cannot read this blurred text cleanly." },
+      text: "Sorry, I cannot read this blurred text cleanly.",
     });
 
     const { explainDocument } = await import("@/lib/gemini");

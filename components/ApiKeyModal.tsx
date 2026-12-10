@@ -225,11 +225,12 @@ export function ApiKeyModal({ isOpen, onClose }: ApiKeyModalProps) {
 
           {/* Input field */}
           <div className="space-y-1.5">
-            <label className="block text-xs font-semibold text-gray-700">
+            <label htmlFor="loksaathi-gemini-api-key" className="block text-xs font-semibold text-gray-700">
               {language === "hi" ? "Google Gemini API Key:" : "Google Gemini API Key:"}
             </label>
             <div className="relative">
               <input
+                id="loksaathi-gemini-api-key"
                 type={showKey ? "text" : "password"}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}

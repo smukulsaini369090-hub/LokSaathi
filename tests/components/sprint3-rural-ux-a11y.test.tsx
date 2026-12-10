@@ -27,6 +27,32 @@ const mockScheme: Scheme = {
   confidence: "verified",
 };
 
+function DualTTSHarness() {
+  const a = useSpeechSynthesis();
+  const b = useSpeechSynthesis();
+  return (
+    <div>
+      <span data-testid="state-a">{String(a.isPlaying)}</span>
+      <span data-testid="state-b">{String(b.isPlaying)}</span>
+      <button type="button" onClick={() => a.speak("प्रथम पाठ", "hi")}>
+        PlayA
+      </button>
+      <button type="button" onClick={() => b.speak("दूसरा पाठ", "hi")}>
+        PlayB
+      </button>
+    </div>
+  );
+}
+
+function RecorderHarness() {
+  const rec = useVoiceRecorder("hi");
+  return (
+    <button type="button" onClick={() => void rec.startRecording()}>
+      StartMic
+    </button>
+  );
+}
+
 describe("Sprint 3: Rural UX, TalkBack aria-live, Android popstate, TTS Sync & Double-Tap Guards", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -119,23 +145,6 @@ describe("Sprint 3: Rural UX, TalkBack aria-live, Android popstate, TTS Sync & D
       },
     });
 
-    function DualTTSHarness() {
-      const a = useSpeechSynthesis();
-      const b = useSpeechSynthesis();
-      return (
-        <div>
-          <span data-testid="state-a">{String(a.isPlaying)}</span>
-          <span data-testid="state-b">{String(b.isPlaying)}</span>
-          <button type="button" onClick={() => a.speak("प्रथम पाठ", "hi")}>
-            PlayA
-          </button>
-          <button type="button" onClick={() => b.speak("दूसरा पाठ", "hi")}>
-            PlayB
-          </button>
-        </div>
-      );
-    }
-
     render(<DualTTSHarness />);
     fireEvent.click(screen.getByText("PlayA"));
     expect(screen.getByTestId("state-a")).toHaveTextContent("true");
@@ -162,15 +171,6 @@ describe("Sprint 3: Rural UX, TalkBack aria-live, Android popstate, TTS Sync & D
       configurable: true,
       value: { getUserMedia: getUserMediaMock },
     });
-
-    function RecorderHarness() {
-      const rec = useVoiceRecorder("hi");
-      return (
-        <button type="button" onClick={() => void rec.startRecording()}>
-          StartMic
-        </button>
-      );
-    }
 
     render(<RecorderHarness />);
     const btn = screen.getByText("StartMic");

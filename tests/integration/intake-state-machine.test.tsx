@@ -9,13 +9,11 @@ vi.mock("@/lib/rate-limit", () => ({
 }));
 
 const mockGenerateContent = vi.fn();
-vi.mock("@google/generative-ai", () => ({
-  GoogleGenerativeAI: class MockGoogleGenerativeAI {
-    getGenerativeModel() {
-      return {
-        generateContent: mockGenerateContent,
-      };
-    }
+vi.mock("@google/genai", () => ({
+  GoogleGenAI: class MockGoogleGenAI {
+    models = {
+      generateContent: mockGenerateContent,
+    };
   },
 }));
 
@@ -36,16 +34,13 @@ describe("Phase 1 & 3: Multi-Turn Progressive Intake State Machine & Production 
 
     // Simulate even an aggressive LLM returning state: "delhi" + is_complete: true prematurely
     mockGenerateContent.mockResolvedValueOnce({
-      response: {
-        text: () =>
-          JSON.stringify({
-            profile_updates: { state: "delhi" },
-            acknowledgment: "ठीक है",
-            next_question: "आपकी योजनाएं तैयार हैं।",
-            suggested_chips: [],
-            is_complete: true,
-          }),
-      },
+      text: JSON.stringify({
+        profile_updates: { state: "delhi" },
+        acknowledgment: "ठीक है",
+        next_question: "आपकी योजनाएं तैयार हैं।",
+        suggested_chips: [],
+        is_complete: true,
+      }),
     });
 
     const req = new NextRequest("http://localhost/api/voice-process", {

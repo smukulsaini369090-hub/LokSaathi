@@ -61,7 +61,9 @@ export function expandOccupationValues(occupations: string[]): string[] {
     expanded.add(clean);
     const syns = OCCUPATION_SYNONYMS[clean];
     if (syns) {
-      syns.forEach((s) => expanded.add(s));
+      for (const s of syns) {
+        expanded.add(s);
+      }
     }
   }
   return Array.from(expanded);

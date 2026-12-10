@@ -35,7 +35,6 @@ export default function GlobalError({
         }}
       >
         <main
-          role="main"
           style={{
             maxWidth: "460px",
             width: "100%",
