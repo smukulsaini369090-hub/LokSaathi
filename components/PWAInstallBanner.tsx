@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { Download, X, Share, PlusSquare } from "lucide-react";
 import { useLanguage } from "@/components/LanguageContext";
 import { ONBOARDING_STORAGE_KEY } from "@/components/OnboardingGuide";
+import { usePwaInstall } from "@/hooks/usePwaInstall";
 
 const safeGetSession = (key: string): string | null => {
   try {
@@ -29,65 +30,35 @@ const safeGetLocal = (key: string): string | null => {
 
 export function PWAInstallBanner() {
   const { language } = useLanguage();
-  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
-  const deferredPromptRef = useRef<any>(null);
+  const { isStandalone, isIOS, hasNativePrompt, triggerInstall } = usePwaInstall();
   const [showBanner, setShowBanner] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
-  const isIOSRef = useRef(false);
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
   useEffect(() => {
-    // Check if dismissed in this session
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || isStandalone) return;
     if (safeGetSession("loksaathi_install_dismissed") === "true") return;
 
-    // Check if already in standalone PWA mode
-    const isStandalone =
-      (typeof window.matchMedia === "function" &&
-        window.matchMedia("(display-mode: standalone)").matches) ||
-      (window.navigator as any).standalone;
-    if (isStandalone) return;
+    const isOnboardingDone = safeGetLocal(ONBOARDING_STORAGE_KEY) === "true";
+    if (isOnboardingDone && hasNativePrompt) {
+      setShowBanner(true);
+    }
 
-    // Detect iOS Safari
-    const ua = window.navigator.userAgent.toLowerCase();
-    const isIOSDevice = /iphone|ipad|ipod/.test(ua);
-    setIsIOS(isIOSDevice);
-    isIOSRef.current = isIOSDevice;
-
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      deferredPromptRef.current = e;
-      setDeferredPrompt(e);
-
-      // Do NOT show banner while user has not finished onboarding (prevents screen overlap)
-      const isOnboardingDone = safeGetLocal(ONBOARDING_STORAGE_KEY) === "true";
-      if (isOnboardingDone) {
-        setShowBanner(true);
-      }
-    };
-
-    window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
-
-    // If iOS and not standalone, show after delay only if onboarding is done
     let timer: NodeJS.Timeout | undefined;
-    if (isIOSDevice && !isStandalone) {
+    if (isIOS && isOnboardingDone) {
       timer = setTimeout(() => {
-        const isOnboardingDone = safeGetLocal(ONBOARDING_STORAGE_KEY) === "true";
-        if (isOnboardingDone) {
+        if (safeGetSession("loksaathi_install_dismissed") !== "true") {
           setShowBanner(true);
         }
       }, 3000);
     }
 
-    // When onboarding finishes, show banner if installable and not dismissed
     const handleOnboardingCompleted = () => {
       if (safeGetSession("loksaathi_install_dismissed") === "true") return;
-      if (deferredPromptRef.current || isIOSRef.current) {
+      if (hasNativePrompt || isIOS) {
         setShowBanner(true);
       }
     };
 
-    // When onboarding opens/replays, hide banner to avoid small screen collision
     const handleOnboardingOpened = () => {
       setShowBanner(false);
     };
@@ -96,24 +67,17 @@ export function PWAInstallBanner() {
     window.addEventListener("loksaathi_open_onboarding", handleOnboardingOpened);
 
     return () => {
-      window.removeEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
       window.removeEventListener("loksaathi_onboarding_completed", handleOnboardingCompleted);
       window.removeEventListener("loksaathi_open_onboarding", handleOnboardingOpened);
       if (timer) clearTimeout(timer);
     };
-  }, []);
+  }, [hasNativePrompt, isIOS, isStandalone]);
 
   const handleInstallClick = async () => {
-    const prompt = deferredPrompt || deferredPromptRef.current;
-    if (prompt) {
-      prompt.prompt();
-      const { outcome } = await prompt.userChoice;
-      if (outcome === "accepted") {
-        setShowBanner(false);
-      }
-      setDeferredPrompt(null);
-      deferredPromptRef.current = null;
-    } else if (isIOS) {
+    const result = await triggerInstall();
+    if (result === "accepted") {
+      setShowBanner(false);
+    } else if (result === "manual" && isIOS) {
       setShowIOSGuide(true);
     }
   };
