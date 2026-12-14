@@ -56,6 +56,20 @@ describe("DocumentScanner Component", () => {
     expect(formModeBtn.className).toContain("min-h-[44px]");
   });
 
+  it("renders a semantic level-1 heading (<h1>) on /document in both Hindi and English", async () => {
+    const { DocumentScanner } = await import("@/components/DocumentScanner");
+    const { rerender } = render(<DocumentScanner language="hi" onResult={vi.fn()} />);
+
+    const h1Hi = screen.getByRole("heading", { level: 1 });
+    expect(h1Hi).toBeInTheDocument();
+    expect(h1Hi.textContent).toMatch(/दस्तावेज़/);
+
+    rerender(<DocumentScanner language="en" onResult={vi.fn()} />);
+    const h1En = screen.getByRole("heading", { level: 1 });
+    expect(h1En).toBeInTheDocument();
+    expect(h1En.textContent).toMatch(/Document/i);
+  });
+
   it("preserves uploaded photo and redaction masks on hi<->en toggle, captures thin line swipes, warns on 0 masks, and locks double-tap analyze", async () => {
     const origCreate = URL.createObjectURL;
     const origRevoke = URL.revokeObjectURL;

@@ -410,6 +410,14 @@ export function DocumentScanner({
         }}
       />
 
+      <div className="mb-4">
+        <h1 className="text-xl sm:text-2xl font-extrabold text-gray-900 tracking-tight">
+          {language === "hi"
+            ? "दस्तावेज़ स्कैनर और गोपनीयता सुरक्षा"
+            : "Document Scanner & Privacy Guard"}
+        </h1>
+      </div>
+
       <div className="sr-only" aria-live="polite">
         {isProcessing
           ? processStep

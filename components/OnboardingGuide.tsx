@@ -449,7 +449,13 @@ export function OnboardingGuide({
                     <span>{language === "hi" ? deviceInfo.osNameHi : deviceInfo.osName}</span>
                   </span>
                   <span className="text-[11px] font-bold">
-                    {deviceInfo.isStandalonePWA ? "✅ Installed App" : "🌐 Browser"}
+                    {deviceInfo.isStandalonePWA
+                      ? language === "hi"
+                        ? "✅ इंस्टॉल ऐप"
+                        : "✅ Installed App"
+                      : language === "hi"
+                      ? "🌐 ब्राउज़र में चालू"
+                      : "🌐 Browser"}
                   </span>
                 </div>
               )}

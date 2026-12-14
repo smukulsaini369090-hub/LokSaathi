@@ -239,14 +239,21 @@ async function generateWithModelFallback(
   timeoutMs = GEMINI_TEXT_TIMEOUT_MS,
   systemInstruction?: string,
   responseMimeType?: string,
-  externalSignal?: AbortSignal
+  externalSignal?: AbortSignal,
+  totalBudgetMs = timeoutMs + 2_000
 ): Promise<GenerateContentResponse> {
   const candidates = Array.from(
     new Set([preferredModel, "gemini-3.5-flash-lite", "gemini-3.5-flash"])
   ).filter(Boolean);
 
+  const deadline = Date.now() + Math.max(timeoutMs, totalBudgetMs);
   let lastError: unknown = null;
   for (const modelName of candidates) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs < 800) {
+      break;
+    }
+    const perCandidateTimeoutMs = Math.min(timeoutMs, remainingMs);
     try {
       if (externalSignal?.aborted) {
         const abortErr = new Error("Aborted");
@@ -258,7 +265,7 @@ async function generateWithModelFallback(
         modelName,
         contents,
         1,
-        timeoutMs,
+        perCandidateTimeoutMs,
         systemInstruction,
         responseMimeType,
         externalSignal
@@ -273,7 +280,7 @@ async function generateWithModelFallback(
       console.warn("Model candidate %s failed, trying fallback: %s", modelName, redactSecrets(msg));
     }
   }
-  throw lastError;
+  throw lastError ?? new Error("GEMINI_REQUEST_TIMEOUT");
 }
 
 const FALLBACK_SCHEME_PROMPT = `You are LokSaathi (लोकसाथी), India's premier, empathetic civic companion for government welfare schemes.

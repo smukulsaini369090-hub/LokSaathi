@@ -139,4 +139,31 @@ describe("Gemini Client & AI Service", () => {
       process.env.GEMINI_MODEL = prev;
     }
   });
+
+  it("caps multi-model fallback cascade under a shared total deadline instead of stacking full timeouts", async () => {
+    vi.useFakeTimers();
+    const prevModel = process.env.GEMINI_MODEL;
+    process.env.GEMINI_MODEL = "gemini-2.5-flash";
+
+    mockGenerateContent.mockImplementation(() => new Promise(() => {}));
+
+    try {
+      const { explainDocument } = await import("@/lib/gemini");
+      let settledError: Error | null = null;
+      const promise = explainDocument("data:image/jpeg;base64,/9j/4AAQSkZJRg==", "hi").catch((err) => {
+        settledError = err instanceof Error ? err : new Error(String(err));
+      });
+
+      // Advance 14.5 seconds: legacy stacked timeouts across 3 models took ~36s (27.6s observed live)
+      await vi.advanceTimersByTimeAsync(14_500);
+      await promise;
+
+      expect(settledError).not.toBeNull();
+      // Must settle within total cascade deadline budget without running 3 full 12s timeouts
+      expect(mockGenerateContent.mock.calls.length).toBeLessThanOrEqual(2);
+    } finally {
+      vi.useRealTimers();
+      process.env.GEMINI_MODEL = prevModel;
+    }
+  });
 });

@@ -38,19 +38,22 @@ export function Header() {
   return (
     <>
       <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-gray-200">
-        <div className="max-w-2xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
-          <Link href="/" className="flex items-center gap-2 min-h-[44px] shrink-0">
+        <div className="max-w-2xl mx-auto px-2.5 sm:px-4 h-14 flex items-center justify-between gap-1 sm:gap-2">
+          <Link href="/" className="flex items-center gap-1.5 sm:gap-2 min-h-[44px] shrink-0">
             <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-lg shadow-sm shrink-0">
               लो
             </div>
             <div translate="no" className="notranslate">
-              <span className="font-extrabold text-sm sm:text-base tracking-tight text-gray-900 block leading-tight">
-                लोकसाथी <span className="text-blue-600 font-semibold text-xs max-[420px]:hidden">LokSaathi</span>
+              <span className="font-extrabold text-sm sm:text-base tracking-tight text-gray-900 block leading-tight whitespace-nowrap">
+                {language === "hi" ? "लोकसाथी" : "LokSaathi"}{" "}
+                <span className="text-blue-600 font-semibold text-xs max-[460px]:hidden">
+                  {language === "hi" ? "LokSaathi" : "लोकसाथी"}
+                </span>
               </span>
             </div>
           </Link>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <div className="flex items-center gap-1 sm:gap-2 min-w-0">
             {!isStandalone && (
               <button
                 ref={installBtnRef}
@@ -58,10 +61,10 @@ export function Header() {
                 onClick={() => void handleInstallClick()}
                 aria-label={language === "hi" ? "ऑफ़लाइन ऐप इंस्टॉल करें" : "Install Offline App"}
                 title={language === "hi" ? "ऑफ़लाइन ऐप इंस्टॉल करें" : "Install Offline App"}
-                className="min-h-[44px] px-2.5 sm:px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] px-2 sm:px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1 sm:gap-1.5 shadow-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span className="sm:hidden">{language === "hi" ? "ऐप इंस्टॉल" : "Install"}</span>
+                <span className="sm:hidden">{language === "hi" ? "इंस्टॉल" : "Install"}</span>
                 <span className="hidden sm:inline">
                   {language === "hi" ? "ऑफ़लाइन ऐप इंस्टॉल करें" : "Install Offline App"}
                 </span>

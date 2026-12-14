@@ -48,8 +48,8 @@ export default function SavedPage() {
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 text-[11px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-full font-medium">
-          <WifiOff className="w-3 h-3 text-emerald-600" />
+        <div className="inline-flex items-center gap-1 text-[11px] bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-full font-medium whitespace-nowrap shrink-0">
+          <WifiOff className="w-3 h-3 text-emerald-600 shrink-0" />
           <span>{language === "hi" ? "ऑफ़लाइन मोड" : "Offline Ready"}</span>
         </div>
       </div>

@@ -167,8 +167,8 @@ export function SchemeDetailClient({
             <div className="mb-4 p-3.5 bg-amber-50 border border-amber-300 rounded-2xl text-xs text-amber-950 leading-relaxed">
               <p className="font-bold text-amber-900 mb-0.5">
                 {language === "hi"
-                  ? "⚠️ नवीनतम अधिसूचना सत्यापित करें [VERIFY LATEST NOTIFICATION]"
-                  : "⚠️ Verify Latest Notification [VERIFY LATEST NOTIFICATION]"}
+                  ? "⚠️ नवीनतम अधिसूचना सत्यापित करें"
+                  : "⚠️ Verify Latest Notification"}
               </p>
               <p>
                 {scheme.verification_note?.[language] ||

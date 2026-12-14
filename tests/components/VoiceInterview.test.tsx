@@ -107,9 +107,9 @@ describe("VoiceInterview Component", () => {
       fireEvent.submit(textInput.closest("form")!);
     });
 
-    expect(screen.getByText(/राज्य\s*:\s*DELHI/i)).toBeInTheDocument();
+    expect(screen.getByText(/राज्य\s*:\s*दिल्ली/i)).toBeInTheDocument();
     const pageText = document.body.textContent || "";
-    expect(pageText).not.toMatch(/HTTP_500|Internal Server Error|API Key|🔑/i);
+    expect(pageText).not.toMatch(/राज्य\s*:\s*DELHI\b|HTTP_500|Internal Server Error|API Key|🔑/i);
   });
 
   it("fails fast on network error and preserves quick-tap guided chips with zero API key prompt", async () => {

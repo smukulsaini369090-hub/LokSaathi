@@ -58,4 +58,18 @@ describe("SchemeDetailClient Component", () => {
     expect(listenBtn.className).toContain("min-h-[44px]");
     expect(eligibleLink.className).toContain("min-h-[44px]");
   });
+
+  it("does not expose raw [VERIFY LATEST NOTIFICATION] internal tag in user-facing banner", () => {
+    render(
+      <LanguageProvider>
+        <SchemeDetailClient
+          scheme={{ ...mockScheme, verification_status: "verify_latest_notification" }}
+          allSchemes={[mockScheme]}
+        />
+      </LanguageProvider>
+    );
+
+    expect(screen.getByText(/नवीनतम अधिसूचना सत्यापित करें/i)).toBeInTheDocument();
+    expect(document.body.textContent || "").not.toContain("[VERIFY LATEST NOTIFICATION]");
+  });
 });

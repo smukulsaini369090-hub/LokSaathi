@@ -130,9 +130,11 @@ describe("EligibilityChecker Component (components/EligibilityChecker.tsx)", () 
 
     const guideButtons = screen.getAllByRole("button", { name: /कैसे बनवाएं\?|How to Get It\?/i });
     expect(guideButtons.length).toBeGreaterThan(0);
+    expect(guideButtons[0]).toHaveAttribute("aria-expanded", "false");
 
     // Expand first document guide (Aadhaar or Khatauni)
     fireEvent.click(guideButtons[0]);
+    expect(guideButtons[0]).toHaveAttribute("aria-expanded", "true");
 
     // Should reveal step-by-step instructions and official portal details
     expect(screen.getByText(/आवेदन के मुख्य कदम:|Step-by-step Procedure:/i)).toBeInTheDocument();
@@ -186,7 +188,12 @@ describe("EligibilityChecker Component (components/EligibilityChecker.tsx)", () 
     expect(
       screen.getByRole("button", { name: /जांच पूरी करें|Done & Check Verdict/i }).className
     ).toContain("min-h-[44px]");
-    expect(screen.getByRole("button", { name: "Edit details" }).className).toContain("min-h-[44px]");
+    expect(
+      screen.getByRole("button", { name: /विवरण बदलें|Edit details/i }).className
+    ).toContain("min-h-[44px]");
+    expect(
+      screen.getByRole("button", { name: /फैसला सुनें|Listen to eligibility verdict/i }).className
+    ).toContain("min-h-[44px]");
     const guideButtons = screen.getAllByRole("button", { name: /कैसे बनवाएं\?|How to Get It\?/i });
     expect(guideButtons[0].className).toContain("min-h-[44px]");
   });

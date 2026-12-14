@@ -178,8 +178,24 @@ export function EligibilityChecker({
                 ? "bg-amber-100 text-amber-900 border border-amber-300 animate-pulse"
                 : "bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200"
             }`}
-            title={isPlaying ? "रोकें (Stop)" : "फैसला सुनें (Listen)"}
-            aria-label={isPlaying ? "Stop audio" : "Listen to eligibility verdict"}
+            title={
+              language === "hi"
+                ? isPlaying
+                  ? "रोकें"
+                  : "फैसला सुनें"
+                : isPlaying
+                ? "Stop audio"
+                : "Listen to verdict"
+            }
+            aria-label={
+              language === "hi"
+                ? isPlaying
+                  ? "ऑडियो रोकें"
+                  : "फैसला सुनें"
+                : isPlaying
+                ? "Stop audio"
+                : "Listen to eligibility verdict"
+            }
           >
             {isPlaying ? (
               <Square className="w-4 h-4 fill-current text-red-600" />
@@ -193,8 +209,16 @@ export function EligibilityChecker({
             type="button"
             onClick={() => setIsEditing((prev) => !prev)}
             className="min-w-[44px] min-h-[44px] p-2.5 rounded-full flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
-            title={isEditing ? "फॉर्म छुपाएं" : "जानकारी बदलें"}
-            aria-label="Edit details"
+            title={
+              language === "hi"
+                ? isEditing
+                  ? "फॉर्म छुपाएं"
+                  : "विवरण बदलें"
+                : isEditing
+                ? "Hide form"
+                : "Edit details"
+            }
+            aria-label={language === "hi" ? "विवरण बदलें" : "Edit details"}
           >
             <Edit3 className="w-4 h-4" />
           </button>
@@ -635,6 +659,7 @@ export function EligibilityChecker({
 
                   <button
                     type="button"
+                    aria-expanded={isGuideOpen}
                     onClick={() =>
                       setExpandedDocGuide((prev) =>
                         prev === item.documentName ? null : item.documentName

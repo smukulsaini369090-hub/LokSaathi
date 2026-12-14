@@ -97,6 +97,77 @@ interface ProgressStepSpec {
   labelEn: string;
 }
 
+const STATE_LABELS: Record<string, { hi: string; en: string }> = {
+  up: { hi: "उत्तर प्रदेश", en: "Uttar Pradesh" },
+  delhi: { hi: "दिल्ली", en: "Delhi" },
+  haryana: { hi: "हरियाणा", en: "Haryana" },
+  punjab: { hi: "पंजाब", en: "Punjab" },
+  other: { hi: "अन्य राज्य", en: "Other State" },
+};
+
+const GENDER_LABELS: Record<string, { hi: string; en: string }> = {
+  female: { hi: "महिला", en: "Female" },
+  male: { hi: "पुरुष", en: "Male" },
+  other: { hi: "अन्य", en: "Other" },
+};
+
+const OCCUPATION_LABELS: Record<string, { hi: string; en: string }> = {
+  farmer: { hi: "किसान", en: "Farmer" },
+  student: { hi: "छात्र", en: "Student" },
+  worker: { hi: "श्रमिक", en: "Worker" },
+  labour: { hi: "श्रमिक", en: "Labour" },
+  business: { hi: "व्यापारी", en: "Business" },
+  small_business: { hi: "छोटा व्यापार", en: "Small Business" },
+  vendor: { hi: "रेहड़ी-पटरी", en: "Vendor" },
+  homemaker: { hi: "गृहिणी", en: "Homemaker" },
+  woman: { hi: "महिला", en: "Woman" },
+  senior_citizen: { hi: "वरिष्ठ नागरिक", en: "Senior Citizen" },
+  elderly: { hi: "वरिष्ठ नागरिक", en: "Elderly" },
+  unemployed: { hi: "बेरोज़गार", en: "Unemployed" },
+  widow: { hi: "विधवा", en: "Widow" },
+  divyang: { hi: "दिव्यांग", en: "Divyang" },
+};
+
+const CATEGORY_LABELS: Record<string, { hi: string; en: string }> = {
+  sc: { hi: "SC", en: "SC" },
+  st: { hi: "ST", en: "ST" },
+  obc: { hi: "OBC", en: "OBC" },
+  ews: { hi: "EWS", en: "EWS" },
+  general: { hi: "सामान्य", en: "General" },
+  bpl: { hi: "BPL", en: "BPL" },
+};
+
+function formatProfileStepValue(
+  key: ProgressStepSpec["key"],
+  val: unknown,
+  lang: "hi" | "en"
+): string {
+  if (key === "state") {
+    const raw = String(val).toLowerCase();
+    return `: ${STATE_LABELS[raw]?.[lang] ?? String(val).toUpperCase()}`;
+  }
+  if (key === "age") return `: ${val}`;
+  if (key === "gender") {
+    const raw = String(val).toLowerCase();
+    return `: ${GENDER_LABELS[raw]?.[lang] ?? String(val)}`;
+  }
+  if (key === "annual_income_inr") {
+    return `: ₹${Number(val).toLocaleString("en-IN")}`;
+  }
+  if (key === "occupation" && Array.isArray(val)) {
+    const mapped = val.map((item) => {
+      const k = String(item).toLowerCase();
+      return OCCUPATION_LABELS[k]?.[lang] ?? String(item);
+    });
+    return `: ${mapped.join(", ")}`;
+  }
+  if (key === "category") {
+    const raw = String(val).toLowerCase();
+    return `: ${CATEGORY_LABELS[raw]?.[lang] ?? String(val).toUpperCase()}`;
+  }
+  return `: ${String(val)}`;
+}
+
 const PROGRESS_STEPS: ProgressStepSpec[] = [
   { key: "state", labelHi: "राज्य", labelEn: "State" },
   { key: "age", labelHi: "आयु", labelEn: "Age" },
@@ -622,12 +693,7 @@ export function VoiceInterview({
 
             let displayVal = "";
             if (isFilled) {
-              if (step.key === "state") displayVal = `: ${String(val).toUpperCase()}`;
-              else if (step.key === "age") displayVal = `: ${val}`;
-              else if (step.key === "annual_income_inr")
-                displayVal = `: ₹${Number(val).toLocaleString("en-IN")}`;
-              else if (step.key === "occupation") displayVal = `: ${val.join(", ")}`;
-              else displayVal = `: ${String(val)}`;
+              displayVal = formatProfileStepValue(step.key, val, language);
             }
 
             return (
