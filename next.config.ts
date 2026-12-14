@@ -68,6 +68,15 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/api/(.*)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-store, private, max-age=0",
+          },
+        ],
+      },
     ];
   },
 };

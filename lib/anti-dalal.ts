@@ -128,8 +128,13 @@ export function ensureSafeHttpUrl(url?: string | null, fallbackUrl?: string | nu
   for (const candidate of candidates) {
     if (typeof candidate === "string") {
       const trimmed = candidate.trim();
-      if (/^https?:\/\//i.test(trimmed)) {
-        return trimmed;
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === "https:" && !parsed.username && !parsed.password) {
+          return trimmed;
+        }
+      } catch {
+        // Skip invalid URL candidate
       }
     }
   }

@@ -25,7 +25,14 @@ export function OfflineSchemeFallback({ onRetry }: OfflineSchemeFallbackProps) {
       try {
         const pathname = typeof window !== "undefined" ? window.location.pathname : "";
         const slugMatch = pathname.match(/^\/schemes\/([^/?#]+)/i);
-        const targetKey = slugMatch ? decodeURIComponent(slugMatch[1]).trim().toLowerCase() : "";
+        let targetKey = "";
+        if (slugMatch?.[1]) {
+          try {
+            targetKey = decodeURIComponent(slugMatch[1]).trim().toLowerCase();
+          } catch {
+            targetKey = slugMatch[1].trim().toLowerCase();
+          }
+        }
 
         const saved = await getSavedSchemes();
         if (!active) return;

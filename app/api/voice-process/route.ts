@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { checkByokRateLimit } from "@/lib/byok-rate-limit";
 import { extractUserProfile, extractUserProfileFromAudio } from "@/lib/gemini";
 import { loadAllSchemes } from "@/lib/schemes-loader";
 import { runIntakeStateMachine } from "@/lib/intake-state-machine";
@@ -36,10 +37,29 @@ export async function POST(request: NextRequest) {
   const bodyKey = typeof body?.user_api_key === "string" ? body.user_api_key.trim() : "";
   const customApiKey = headerKey || bodyKey || undefined;
   const hasValidByok = isValidByokGeminiKeyFormat(customApiKey);
-  const alreadyRateLimited = request.headers.get("x-loksaathi-ratelimited") === "1";
+  const alreadyRateLimited = request.headers.get("x-loksaathi-ratelimited");
 
-  // Enforce rate limit for all shared server or unvalidated-key requests
-  if (!hasValidByok && !alreadyRateLimited) {
+  if (hasValidByok) {
+    if (alreadyRateLimited !== "byok") {
+      const byokLimit = await checkByokRateLimit(ip);
+      if (!byokLimit.success) {
+        return NextResponse.json(
+          {
+            error: "rate_limit_exceeded",
+            message_hi: "अभी बहुत अधिक उपयोग हो रहा है। कृपया थोड़ी देर बाद कोशिश करें या 'सभी योजनाएं' टैब में तुरंत खोजें।",
+            message_en: "High demand right now. Please try again shortly or browse All Schemes directly.",
+          },
+          {
+            status: 429,
+            headers: {
+              "Retry-After": "3600",
+              "X-RateLimit-Remaining": "0",
+            },
+          }
+        );
+      }
+    }
+  } else if (alreadyRateLimited !== "1") {
     const rateLimitResult = await checkRateLimit(ip);
     if (!rateLimitResult.success) {
       return NextResponse.json(
@@ -73,14 +93,15 @@ export async function POST(request: NextRequest) {
       { status: 413 }
     );
   }
-  const history = Array.isArray(body?.conversation_history)
-    ? body.conversation_history.slice(-12).map((item: any) => ({
-        role: item?.role === "model" ? "model" : "user",
-        text: scrubCitizenPII(
-          typeof item?.text === "string" ? item.text.slice(0, 1000) : ""
-        ),
-      }))
+  const rawHistory = Array.isArray(body?.conversation_history)
+    ? body.conversation_history.slice(-12)
     : [];
+  const history = rawHistory.map((item: any) => ({
+    role: item?.role === "model" ? "model" : "user",
+    text: scrubCitizenPII(
+      typeof item?.text === "string" ? item.text.slice(0, 1000) : ""
+    ),
+  }));
   const language = body?.language === "en" ? "en" : "hi";
   const userProfile = validateProfilePayload(body?.user_profile);
   const targetSchemeId =
@@ -139,6 +160,16 @@ export async function POST(request: NextRequest) {
     const preCheck = detectPromptInjectionAttack(rawTranscript);
     if (preCheck.blocked && preCheck.reason) {
       return buildSecurityRefusal(preCheck.reason, transcript);
+    }
+  }
+
+  // Guard against indirect multi-turn prompt injection / scam payloads in conversation history
+  for (const item of rawHistory) {
+    const rawTurnText = typeof item?.text === "string" ? item.text.slice(0, 1000) : "";
+    if (!rawTurnText) continue;
+    const histCheck = detectPromptInjectionAttack(rawTurnText);
+    if (histCheck.blocked && histCheck.reason) {
+      return buildSecurityRefusal(histCheck.reason, transcript);
     }
   }
 

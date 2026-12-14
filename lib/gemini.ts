@@ -732,6 +732,7 @@ export async function* generateSchemeExplanation(
   const client = getGeminiClient(customApiKey);
   const modelName = getModelName(effectiveKey);
 
+  const safeProfile = validateProfilePayload(profile);
   const schemeSummaries = matches
     .map(
       (m, idx) =>
@@ -741,20 +742,20 @@ export async function* generateSchemeExplanation(
     )
     .join("\n");
 
-  const prompt = `You are LokSaathi. Explain to the citizen in warm, reassuring ${
+  const prompt = scrubCitizenPII(`You are LokSaathi. Explain to the citizen in warm, reassuring ${
     language === "hi" ? "Hindi (हिंदी)" : "English"
   } which government schemes they qualify for, how much money/benefit they will receive, and the exact next steps they should take.
 
 Citizen Profile:
-State: ${profile.state || "Not specified"}
-Age: ${profile.age || "Not specified"}
-Occupation: ${profile.occupation?.map((o) => sanitizeUntrustedInput(o, 60)).join(", ") || "Not specified"}
-Annual Income: ₹${profile.annual_income_inr || "Not specified"}
+State: ${safeProfile.state || "Not specified"}
+Age: ${safeProfile.age ?? "Not specified"}
+Occupation: ${safeProfile.occupation?.map((o) => sanitizeUntrustedInput(o, 60)).join(", ") || "Not specified"}
+Annual Income: ₹${safeProfile.annual_income_inr ?? "Not specified"}
 
 Matched Schemes:
 ${schemeSummaries}
 
-Keep it encouraging, clear, and direct. Break down the steps simply.`;
+Keep it encouraging, clear, and direct. Break down the steps simply.`);
 
   const responseStream = await client.models.generateContentStream({
     model: modelName,

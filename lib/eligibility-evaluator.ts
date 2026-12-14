@@ -685,22 +685,38 @@ export function detectTargetScheme(message: string, allSchemes: Scheme[]): Schem
     }
   }
 
-  // 2. Exact or substring match against Scheme ID or scheme_code (e.g., "DL-022", "HR-023")
+  // 2. Exact or whole-token match against Scheme ID or scheme_code (e.g., "DL-022", "HR-023")
+  const hasWholeToken = (haystack: string, token: string): boolean => {
+    if (!token) return false;
+    let from = 0;
+    while (from <= haystack.length - token.length) {
+      const idx = haystack.indexOf(token, from);
+      if (idx === -1) return false;
+      const before = idx === 0 ? "" : haystack[idx - 1];
+      const after = idx + token.length >= haystack.length ? "" : haystack[idx + token.length];
+      const beforeOk = !before || !/[a-z0-9_]/i.test(before);
+      const afterOk = !after || !/[a-z0-9_]/i.test(after);
+      if (beforeOk && afterOk) return true;
+      from = idx + 1;
+    }
+    return false;
+  };
+
   for (const s of allSchemes) {
     const sId = s.id.toLowerCase();
     const sCode = s.scheme_code?.toLowerCase();
-    if (text.includes(sId) || (sCode && new RegExp(`\\b${sCode}\\b`, "i").test(text))) {
+    if (text.includes(sId) || (sCode && hasWholeToken(text, sCode))) {
       return s;
     }
   }
 
   // 3. Name match in Hindi or English
   for (const s of allSchemes) {
-    const enName = s.name.en.toLowerCase();
-    const hiName = s.name.hi.toLowerCase();
+    const enName = (s.name?.en || "").toLowerCase();
+    const hiName = (s.name?.hi || "").toLowerCase();
 
     // Check if entire name or significant portion appears in text
-    if (text.includes(enName) || text.includes(hiName)) return s;
+    if ((enName && text.includes(enName)) || (hiName && text.includes(hiName))) return s;
 
     // Check significant UNIQUE segments (excluding generic demographic/state words so saying "I am a kisan from Punjab" never falsely hijacks into a specific scheme)
     const STOPWORDS = new Set([

@@ -50,7 +50,14 @@ export function AntiDalalShield({ scheme, compact = false }: AntiDalalShieldProp
     try {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
-        setReceiptChecks(JSON.parse(saved));
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          setReceiptChecks({
+            gotReceipt: Boolean((parsed as Record<string, unknown>).gotReceipt),
+            hasRefNumber: Boolean((parsed as Record<string, unknown>).hasRefNumber),
+            savedPhoto: Boolean((parsed as Record<string, unknown>).savedPhoto),
+          });
+        }
       }
     } catch {
       // safe fallback

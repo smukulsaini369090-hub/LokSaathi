@@ -71,16 +71,19 @@ const TRUSTED_CIVIC_HOST_SUFFIXES = [
   ".org.in",
   ".ac.in",
   ".edu.in",
-  "lok-saathi.vercel.app",
 ];
+
+const TRUSTED_EXACT_CIVIC_HOSTS = new Set(["lok-saathi.vercel.app"]);
 
 function isTrustedCivicUrl(rawUrl: string): boolean {
   try {
     const cleaned = rawUrl.replace(/[.,;!?)\]]+$/, "");
     const parsed = new URL(cleaned);
     if (parsed.protocol !== "https:") return false;
+    if (parsed.username || parsed.password) return false;
     const host = parsed.hostname.toLowerCase();
-    return TRUSTED_CIVIC_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(suffix));
+    if (TRUSTED_EXACT_CIVIC_HOSTS.has(host)) return true;
+    return TRUSTED_CIVIC_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
   } catch {
     return false;
   }
@@ -176,16 +179,49 @@ export function scrubCitizenPII(input: unknown): string {
   return clean;
 }
 
+const IPV4_REGEX =
+  /^(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+
+function normalizeValidIp(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().replace(/^\[|\]$/g, "");
+  if (!trimmed || trimmed.length > 45) return null;
+
+  const ipv4Candidate =
+    trimmed.includes(".") && trimmed.includes(":") ? trimmed.split(":")[0] : trimmed;
+  if (IPV4_REGEX.test(ipv4Candidate)) {
+    return ipv4Candidate;
+  }
+
+  if (trimmed.includes(":") && /^[0-9a-fA-F:]+(%[a-zA-Z0-9._-]+)?$/.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+
+  return null;
+}
+
 /**
- * Extracts client IP safely preferring Vercel/platform headers.
+ * Extracts and validates client IP safely, trusting Vercel forwarding headers
+ * only when running in Vercel's edge-controlled runtime.
  */
 export function extractClientIp(headers: Headers): string {
-  const vercelIp = headers.get("x-vercel-forwarded-for");
-  if (vercelIp) return vercelIp.split(",")[0].trim() || "127.0.0.1";
+  if (process.env.VERCEL === "1") {
+    const vercelIp = normalizeValidIp(headers.get("x-vercel-forwarded-for")?.split(",")[0]);
+    if (vercelIp) return vercelIp;
+  }
+
+  const realIp = normalizeValidIp(headers.get("x-real-ip"));
+  if (realIp) return realIp;
+
   const forwardedFor = headers.get("x-forwarded-for");
-  if (forwardedFor) return forwardedFor.split(",")[0].trim() || "127.0.0.1";
-  const realIp = headers.get("x-real-ip")?.trim();
-  return realIp || "127.0.0.1";
+  if (forwardedFor) {
+    for (const segment of forwardedFor.split(",")) {
+      const valid = normalizeValidIp(segment);
+      if (valid) return valid;
+    }
+  }
+
+  return "127.0.0.1";
 }
 
 /**
@@ -204,8 +240,10 @@ export function validateApiPostRequest(
   if (origin) {
     try {
       const originHost = new URL(origin).host.toLowerCase();
+      const trustedForwardedHost =
+        process.env.VERCEL === "1" ? request.headers.get("x-forwarded-host") : null;
       const allowedHost = (
-        request.headers.get("x-forwarded-host") ||
+        trustedForwardedHost ||
         request.headers.get("host") ||
         request.nextUrl?.host ||
         ""
@@ -317,6 +355,8 @@ export function sanitizePlainTextOutput(text: string): string {
     .replace(/<\s*script[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, "")
     .replace(/<\/?[a-z][^>]*>/gi, "")
     .replace(/javascript\s*:/gi, "")
+    .replace(/vbscript\s*:/gi, "")
+    .replace(/data\s*:\s*text\/html\b/gi, "")
     .replace(/\bon\w+\s*=\s*["'][^"']*["']/gi, "");
 
   if (SCAM_MANIPULATION_PATTERNS.some((p) => p.test(safe))) {
@@ -338,7 +378,11 @@ export function sanitizeLlmOutputText(text: string): string {
     isTrustedCivicUrl(match) ? match : "[BLOCKED_UNVERIFIED_LINK]"
   );
 
-  // Replace bare high-risk phishing domains without protocol
+  // Replace bare URL shorteners, messaging invite scams, and high-risk TLDs without protocol
+  safe = safe.replace(
+    /\b(?:wa\.me|t\.me|bit\.ly|tinyurl\.com|rb\.gy|shorturl\.at|cutt\.ly|forms\.gle|ow\.ly)(?:\/[^\s<>"')]*)?/gi,
+    "[BLOCKED_UNVERIFIED_LINK]"
+  );
   safe = safe.replace(
     /\b(?:[a-z0-9-]+\.)+(?:xyz|top|click|tk|ml|ga|cf|gq|site|online|club|vip)\b(?:\/[^\s<>"')]*)?/gi,
     "[BLOCKED_UNVERIFIED_LINK]"

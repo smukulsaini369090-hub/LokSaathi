@@ -12,7 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "lint": "biome check .",
+    "lint": "npx @biomejs/biome@2.6.11 check .",
     "check:links": "tsx scripts/check-scheme-links.ts",
     "check:links:lychee": "tsx scripts/check-scheme-links.ts --lychee"
   },

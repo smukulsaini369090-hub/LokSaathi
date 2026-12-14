@@ -49,7 +49,7 @@ export async function removeScheme(schemeId: string): Promise<void> {
     const db = await getDb();
     await db.delete(STORE_NAME, schemeId);
   } catch (err) {
-    console.error(`Error deleting scheme ${schemeId} from IndexedDB:`, err);
+    console.error("Error deleting scheme from IndexedDB:", schemeId, err);
   }
 }
 
@@ -59,7 +59,7 @@ export async function isSchemeSaved(schemeId: string): Promise<boolean> {
     const item = await db.get(STORE_NAME, schemeId);
     return !!item;
   } catch (err) {
-    console.error(`Error checking if scheme ${schemeId} is saved:`, err);
+    console.error("Error checking saved scheme status in IndexedDB:", schemeId, err);
     return false;
   }
 }

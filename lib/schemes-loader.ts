@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync, existsSync } from "fs";
-import { join } from "path";
+import { join, resolve, sep } from "path";
 import type { Scheme } from "@/lib/scheme-types";
 
 let cachedSchemes: Scheme[] | null = null;
@@ -18,7 +18,7 @@ export function loadAllSchemes(): Scheme[] {
     return cachedSchemes;
   }
 
-  const baseDir = join(process.cwd(), "data/schemes");
+  const baseDir = resolve(process.cwd(), "data/schemes");
   const seenIds = new Set<string>();
   const seenCodes = new Set<string>();
   const schemes: Scheme[] = [];
@@ -27,7 +27,8 @@ export function loadAllSchemes(): Scheme[] {
     if (!existsSync(dir)) return;
     const entries = readdirSync(dir);
     for (const entry of entries) {
-      const fullPath = join(dir, entry);
+      const fullPath = resolve(dir, entry);
+      if (!fullPath.startsWith(baseDir + sep)) continue;
       if (statSync(fullPath).isDirectory()) {
         walk(fullPath);
       } else if (entry.endsWith(".json")) {
@@ -45,7 +46,7 @@ export function loadAllSchemes(): Scheme[] {
           if (normCode) seenCodes.add(normCode);
           schemes.push(parsed);
         } catch (err) {
-          console.error(`Failed to load scheme at ${fullPath}:`, err);
+          console.error("Failed to load scheme file:", fullPath, err);
         }
       }
     }

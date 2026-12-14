@@ -10,6 +10,7 @@
  */
 
 import type { UserProfile } from "@/lib/scheme-matcher";
+import { validateProfilePayload } from "@/lib/security";
 
 export const USER_PROFILE_STORAGE_KEY = "loksaathi_user_profile";
 export const PROFILE_UPDATED_EVENT = "loksaathi_profile_updated";
@@ -46,14 +47,8 @@ export function getStoredUserProfile(): Partial<UserProfile> {
     const parsed = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null) return {};
 
-    // Filter to strictly allowed non-sensitive fields
-    const sanitized: Partial<UserProfile> = {};
-    for (const key of ALLOWED_FIELDS) {
-      if (parsed[key] !== undefined && parsed[key] !== null) {
-        (sanitized as any)[key] = parsed[key];
-      }
-    }
-    return sanitized;
+    // Filter and validate to strictly allowed, bounded non-sensitive fields
+    return validateProfilePayload(parsed);
   } catch (err) {
     console.error("Failed to read stored user profile:", err);
     return {};

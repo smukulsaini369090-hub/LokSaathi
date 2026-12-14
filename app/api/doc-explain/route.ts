@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { checkByokRateLimit } from "@/lib/byok-rate-limit";
 import { explainDocument, type DocExplanation } from "@/lib/gemini";
 import { getCachedDocExplanation, setCachedDocExplanation } from "@/lib/doc-cache";
 import { isValidByokGeminiKeyFormat } from "@/lib/ai-providers";
@@ -33,8 +34,29 @@ export async function POST(request: NextRequest) {
   const customApiKey = headerKey || bodyKey || undefined;
   const hasValidByok = isValidByokGeminiKeyFormat(customApiKey);
 
-  // Enforce rate limit for all shared server or unvalidated-key requests
-  if (!hasValidByok && request.headers.get("x-loksaathi-ratelimited") !== "1") {
+  const alreadyRateLimited = request.headers.get("x-loksaathi-ratelimited");
+
+  if (hasValidByok) {
+    if (alreadyRateLimited !== "byok") {
+      const byokLimit = await checkByokRateLimit(ip);
+      if (!byokLimit.success) {
+        return NextResponse.json(
+          {
+            error: "rate_limit_exceeded",
+            message_hi: "अभी अधिक उपयोग के कारण कृपया थोड़ी देर बाद पुनः प्रयास करें।",
+            message_en: "High demand right now. Please wait a moment and try scanning again.",
+          },
+          {
+            status: 429,
+            headers: {
+              "Retry-After": "3600",
+              "X-RateLimit-Remaining": "0",
+            },
+          }
+        );
+      }
+    }
+  } else if (alreadyRateLimited !== "1") {
     const rateLimitResult = await checkRateLimit(ip);
     if (!rateLimitResult.success) {
       return NextResponse.json(
