@@ -128,6 +128,7 @@ export function TermsContent() {
 export function PrivacyContent() {
   const { language } = useLanguage();
   const { speak, stop, isPlaying, isSupported, prewarmTTS } = useSpeechSynthesis();
+  const [confirmingErase, setConfirmingErase] = useState(false);
   const [erased, setErased] = useState(false);
   const t = PRIVACY_CONTENT[language];
 
@@ -141,6 +142,7 @@ export function PrivacyContent() {
   };
 
   const handleErase = async () => {
+    setConfirmingErase(false);
     await eraseAllLocalUserData();
     setErased(true);
   };
@@ -194,6 +196,34 @@ export function PrivacyContent() {
         ))}
       </div>
 
+      {/* Official Portal & National Cyber Crime Helpline 1930 Callout */}
+      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 space-y-2">
+        <div className="flex items-start gap-2.5">
+          <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+          <div className="space-y-1.5">
+            <h2 className="text-sm font-extrabold text-amber-950">{t.officialSafetyTitle}</h2>
+            <p className="text-sm text-amber-900 leading-relaxed">{t.officialSafetyBody}</p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <a
+                href="tel:1930"
+                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold"
+              >
+                <PhoneCall className="w-4 h-4" />
+                <span>{language === "hi" ? "1930 हेल्पलाइन कॉल करें" : "Call 1930 Cyber Helpline"}</span>
+              </a>
+              <a
+                href="https://cybercrime.gov.in"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-xl bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-bold"
+              >
+                cybercrime.gov.in ↗
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* DPDP Right to Erasure Card */}
       <div className="bg-slate-900 text-white rounded-2xl p-5 space-y-3 border border-slate-800">
         <h2 className="text-base font-extrabold">{t.eraseTitle}</h2>
@@ -204,10 +234,28 @@ export function PrivacyContent() {
             <CheckCircle2 className="w-5 h-5 shrink-0" />
             <span>{t.eraseDone}</span>
           </div>
+        ) : confirmingErase ? (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleErase}
+              className="min-h-[48px] px-5 py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4 shrink-0" />
+              <span>{t.eraseConfirmButton}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmingErase(false)}
+              className="min-h-[48px] px-4 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 text-white text-sm font-bold inline-flex items-center cursor-pointer"
+            >
+              <span>{t.eraseCancelButton}</span>
+            </button>
+          </div>
         ) : (
           <button
             type="button"
-            onClick={handleErase}
+            onClick={() => setConfirmingErase(true)}
             className="min-h-[48px] px-5 py-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
           >
             <Trash2 className="w-4 h-4 shrink-0" />

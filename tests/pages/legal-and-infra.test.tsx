@@ -1,7 +1,8 @@
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { LanguageProvider } from "@/components/LanguageContext";
+import * as preferencesLib from "@/lib/preferences";
 
 describe("Terms, Privacy, Footer, Error Boundaries, and PWA/SEO Infrastructure", () => {
   beforeEach(() => {
@@ -37,6 +38,58 @@ describe("Terms, Privacy, Footer, Error Boundaries, and PWA/SEO Infrastructure",
     );
     expect(screen.getByRole("heading", { name: /Terms & Conditions/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /Privacy & DPDP/i })).toBeInTheDocument();
+  });
+
+  it("PrivacyContent standalone displays 1930 Cyber Helpline, .gov.in/.nic.in verification, and requires 2-tap confirmation before erasing data", async () => {
+    const eraseSpy = vi.spyOn(preferencesLib, "eraseAllLocalUserData").mockResolvedValue();
+    const { PrivacyContent } = await import("@/components/TermsPrivacyContent");
+
+    try {
+      const { unmount } = render(
+        <LanguageProvider>
+          <PrivacyContent />
+        </LanguageProvider>
+      );
+
+      const textHi = document.body.textContent || "";
+      expect(textHi).toContain("1930");
+      expect(textHi).toContain(".gov.in");
+      expect(textHi).toContain(".nic.in");
+      expect(screen.getByRole("link", { name: /1930/i })).toHaveAttribute("href", "tel:1930");
+
+      const firstEraseBtn = screen.getByRole("button", { name: /मेरा सारा लोकल डेटा अभी मिटाएं/i });
+      fireEvent.click(firstEraseBtn);
+
+      // Must NOT wipe on first accidental click
+      expect(eraseSpy).not.toHaveBeenCalled();
+
+      const cancelBtn = await screen.findByRole("button", { name: /रद्द करें/i });
+      expect(cancelBtn.className).toMatch(/min-h-\[(44|48)px\]/);
+      fireEvent.click(cancelBtn);
+      expect(eraseSpy).not.toHaveBeenCalled();
+
+      // Now confirm erase in 2 taps
+      fireEvent.click(screen.getByRole("button", { name: /मेरा सारा लोकल डेटा अभी मिटाएं/i }));
+      const confirmBtn = await screen.findByRole("button", { name: /हाँ, सारा डेटा मिटाएं/i });
+      expect(confirmBtn.className).toMatch(/min-h-\[(44|48)px\]/);
+      fireEvent.click(confirmBtn);
+
+      await waitFor(() => expect(eraseSpy).toHaveBeenCalledTimes(1));
+      unmount();
+
+      localStorage.setItem("loksaathi_lang", "en");
+      render(
+        <LanguageProvider>
+          <PrivacyContent />
+        </LanguageProvider>
+      );
+      const textEn = document.body.textContent || "";
+      expect(textEn).toContain("1930");
+      expect(textEn).toContain(".gov.in");
+      expect(textEn).toContain(".nic.in");
+    } finally {
+      eraseSpy.mockRestore();
+    }
   });
 
   it("Footer renders links to /terms, /privacy, /help, Permissions trigger, and 519-scheme note without duplicating shields", async () => {

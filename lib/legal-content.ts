@@ -138,9 +138,13 @@ export const PRIVACY_CONTENT: Record<
     lastUpdated: string;
     audioSummary: string;
     sections: LegalSection[];
+    officialSafetyTitle: string;
+    officialSafetyBody: string;
     eraseTitle: string;
     eraseSubtitle: string;
     eraseButton: string;
+    eraseConfirmButton: string;
+    eraseCancelButton: string;
     eraseDone: string;
   }
 > = {
@@ -186,10 +190,15 @@ export const PRIVACY_CONTENT: Record<
         ],
       },
     ],
+    officialSafetyTitle: "आधिकारिक .gov.in / .nic.in जांच एवं साइबर सहायता (1930)",
+    officialSafetyBody:
+      "किसी भी फॉर्म या वेबसाइट पर आधार/बैंक जानकारी भरने से पहले हमेशा जांचें कि पता आधिकारिक .gov.in या .nic.in डोमेन पर हो। यदि कोई ठग, नकली लिंक या दलाल पैसे/OTP मांगे, तो तुरंत राष्ट्रीय साइबर क्राइम हेल्पलाइन 1930 पर कॉल करें या cybercrime.gov.in पर रिपोर्ट करें।",
     eraseTitle: "DPDP डेटा हटाने का अधिकार (Right to Erasure)",
     eraseSubtitle:
       "नीचे दबाकर इस डिवाइस से अपनी सहेजी गई योजनाएं, प्रोफ़ाइल, अनुमति सेटिंग्स और चेकलिस्ट एक साथ मिटाएं:",
     eraseButton: "मेरा सारा लोकल डेटा अभी मिटाएं",
+    eraseConfirmButton: "हाँ, सारा डेटा मिटाएं",
+    eraseCancelButton: "रद्द करें",
     eraseDone: "✅ इस डिवाइस से आपका सारा लोकल डेटा सुरक्षित रूप से मिटा दिया गया है।",
   },
   en: {
@@ -234,10 +243,15 @@ export const PRIVACY_CONTENT: Record<
         ],
       },
     ],
+    officialSafetyTitle: "Official .gov.in / .nic.in Verification & Cyber Helpline (1930)",
+    officialSafetyBody:
+      "Before entering personal details on any portal, verify that the address ends with official .gov.in or .nic.in domains. If any scammer, phishing link, or middleman demands OTPs or money, call the National Cyber Crime Helpline at 1930 or report at cybercrime.gov.in immediately.",
     eraseTitle: "DPDP Right to Erasure (Device Data Wipe)",
     eraseSubtitle:
       "Permanently erase saved profile answers, offline bookmarked schemes, receipt checklists, and permission settings from this browser:",
     eraseButton: "Erase All Local Data Now",
+    eraseConfirmButton: "Confirm Erase",
+    eraseCancelButton: "Cancel",
     eraseDone: "✅ All local LokSaathi data has been erased from this device.",
   },
 };
