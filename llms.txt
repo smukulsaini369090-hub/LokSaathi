@@ -1,0 +1,47 @@
+# LokSaathi
+
+> Bilingual (Hindi/English), offline-first civic welfare PWA indexing 519 verified government schemes across Delhi, Haryana, UP, Punjab, and Central ministries using Next.js 16, Orama offline search, and a deterministic statutory eligibility rules engine. Prevents welfare rejection and middleman (dalal) fraud via Delhi-NCR jurisdiction disambiguation, 32 discontinued/fake scheme redirects, transparent fee/SLA cards, and client-side Canvas PII redaction at ₹0 backend cost.
+
+## Core Architecture & Logic
+- **Zero-Hallucination Deterministic Engine:** `loadAllSchemes()` caches 519 verified JSON scheme specs; `runIntakeStateMachine()` collects core profile fields while disambiguating Delhi vs Haryana vs UP NCR residency (`isDelhiNCRAmbiguous()`); `evaluateSchemeEligibility()` and `matchSchemes()` produce strict `Pass / Fail / Missing`, `hard_disqualifier` vs `fixable_gap` classifications without trusting an LLM for statutory law.
+- **Anti-Dalal & Fake-Scheme Shield:** `detectSchemeRedirect()` intercepts 32 viral/discontinued schemes (`Ladli Behna`, `FAME-II -> PM E-DRIVE`, etc.), `resolveAntiDalalInfo()` renders ₹0 official portal fees and receipt checklists, and `/document` performs 100% browser-side Canvas blur without uploading ID photos.
+- **Offline PWA & Security Hardening:** `@serwist/next` (`app/sw.ts`) + IndexedDB (`idb`) provide offline access to `/offline` and `/saved`, while `next.config.ts` enforces strict CSP/HSTS/XFO headers and `lib/security.ts` scrubs PII and blocks prompt injection before optional BYOK or server-side Gemini calls.
+
+## Key Files Index
+- [lib/schemes-loader.ts](lib/schemes-loader.ts): Cached JSON dataset loader (`loadAllSchemes()`, `findSchemeByIdOrCode()`, `getCatalogStats()`) across `data/schemes/`.
+- [lib/intake-state-machine.ts](lib/intake-state-machine.ts): Deterministic multi-turn citizen intake (`runIntakeStateMachine()`, `extractRuleBasedProfile()`, `isDelhiNCRAmbiguous()`).
+- [lib/eligibility-evaluator.ts](lib/eligibility-evaluator.ts): Deterministic eligibility rule auditor (`evaluateSchemeEligibility()`, `selectCandidateAlternatives()`, `detectTargetScheme()`).
+- [lib/scheme-matcher.ts](lib/scheme-matcher.ts): Cross-scheme ranking and occupation expansion (`matchSchemes()`, `evaluateSingleRule()`).
+- [lib/scheme-redirects.ts](lib/scheme-redirects.ts): 32 discontinued/fake scheme warning & official replacement redirects (`SCHEME_REDIRECTS`, `detectSchemeRedirect()`).
+- [lib/anti-dalal.ts](lib/anti-dalal.ts) & [lib/document-guides.ts](lib/document-guides.ts): Official fees, SLA norms (`resolveAntiDalalInfo()`), and bilingual Hindi/English document acquisition steps (`getDocumentGuide()`).
+- [lib/security.ts](lib/security.ts): `redactSecrets()`, `scrubCitizenPII()`, `validateApiPostRequest()`, and `detectPromptInjectionAttack()`.
+- [app/api/scheme-match/route.ts](app/api/scheme-match/route.ts): API routes alongside `/api/schemes`, `/api/doc-explain`, `/api/voice-process`, `/api/verify-key`, and `/api/health`.
+- [next.config.ts](next.config.ts) & [app/sw.ts](app/sw.ts): Serwist webpack PWA build config (`next build --webpack`) and strict HTTP security headers.
+- [Dockerfile](Dockerfile) & [package.json](package.json): Node `>=22.0.0` scripts (`dev`, `build`, `test`, `lint`) and Alpine multi-stage production build.
+
+## Exact Setup & Execution Commands
+```powershell
+# Windows (PowerShell — Node.js 22+ required)
+git clone https://github.com/smukulsaini369090-hub/LokSaathi.git
+cd LokSaathi
+npm ci --legacy-peer-deps
+Copy-Item .env.local.example .env.local
+npm run dev
+```
+
+```bash
+# Linux / macOS (Bash / Zsh — Node.js 22+ required)
+git clone https://github.com/smukulsaini369090-hub/LokSaathi.git
+cd LokSaathi
+npm ci --legacy-peer-deps
+cp .env.local.example .env.local
+npm run dev
+```
+
+```bash
+# Verification & Production Build
+npx tsc --noEmit
+npm run lint
+npm test
+npm run build
+```

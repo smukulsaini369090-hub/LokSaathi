@@ -42,14 +42,42 @@ LokSaathi indexes **519 schemes across 12 welfare categories** (including **95 f
 
 ## Architecture & Zero-Cost Engineering
 
-- **Framework:** Next.js 16 (App Router) + React 19 + TypeScript + Tailwind CSS with native `system-ui` font stacks (zero external font blocking, fast on low-bandwidth mobile connections).
+- **Framework:** Next.js `16.4.6` (App Router) + React `19.3.0` + TypeScript + Tailwind CSS v4 with native `system-ui` font stacks (zero external font blocking, fast on low-bandwidth mobile connections).
 - **Deterministic Core (`lib/`):**
   - `schemes-loader.ts` — Cached, deduplicated index loader for all 519 Central & State schemes.
   - `intake-state-machine.ts` — Multi-turn guided intake with NCR disambiguation.
   - `eligibility-evaluator.ts` & `scheme-matcher.ts` — Rule-based statutory audit and gap remediation.
   - `scheme-redirects.ts` — Discontinued, merged, and viral fake-scheme interception (32 rules).
   - `document-guides.ts` & `anti-dalal.ts` — Bilingual document acquisition steps and transparency metadata.
-- **PWA / Offline Support:** Serwist service worker, `/offline` fallback, `/saved` offline bookmarking via IndexedDB, and 1-tap Home Screen install on Android, iOS, and desktop browsers.
+- **PWA / Offline Support:** Serwist service worker (`app/sw.ts`), `/offline` fallback, `/saved` offline bookmarking via IndexedDB, and 1-tap Home Screen install on Android, iOS, and desktop browsers.
+
+### Directory Tree
+
+See [`llms.txt`](llms.txt) for the structured `llmstxt.org` AI-crawler specification and symbol index.
+
+```text
+LokSaathi/
+├── app/
+│   ├── api/                  # Route handlers: scheme-match, schemes, doc-explain, voice-process, verify-key, health
+│   ├── schemes/[id]/         # Dynamic scheme eligibility detail pages & OpenGraph images
+│   ├── document/             # 100% client-side Canvas finger-blur PII redaction tool
+│   ├── offline/ & saved/     # Offline PWA fallback & IndexedDB saved schemes views
+│   ├── privacy/, terms/, help/ # DPDP privacy controls, terms & citizen help pages
+│   ├── sw.ts                 # Serwist offline service worker source
+│   └── page.tsx & layout.tsx # Root landing page, layout & i18n shell
+├── components/               # UI components (AntiDalalShield, EligibilityChecker, VoiceInterview, DocumentScanner, ApiKeyModal)
+├── data/schemes/             # Verified JSON datasets: central (103) + delhi (95), haryana (119), up (112), punjab (90)
+├── hooks/                    # Client hooks: usePwaInstall, useSpeechSynthesis, useVoiceRecorder
+├── i18n/ & messages/         # next-intl bilingual Hindi/English routing & message catalogs
+├── lib/                      # Deterministic engine (eligibility-evaluator, scheme-matcher, intake-state-machine, scheme-redirects, security, anti-dalal)
+├── scripts/                  # Scheme URL integrity verification (check-scheme-links.ts) & icon generator
+├── tests/                    # 28 Vitest suites (139 tests) + Playwright end-to-end specs
+├── next.config.ts            # Serwist webpack integration & locked CSP/HSTS/XFO HTTP headers
+├── Dockerfile & docker-compose.yml # Node 22 Alpine multi-stage production container
+├── .env.local.example        # Safe optional environment variable template (never commit .env.local)
+├── llms.txt                  # llmstxt.org AI specification and TypeScript symbol index
+└── package.json              # Node >=22.0.0 scripts (dev, build --webpack, test, lint)
+```
 
 ---
 
@@ -61,39 +89,47 @@ LokSaathi indexes **519 schemes across 12 welfare categories** (including **95 f
 
 ---
 
-## Local Development
+## Prerequisites & OS Setup Guide
 
-### 1. Clone & Install (Node.js 20+)
+### Prerequisites
+- **Node.js `22+`** (required by `package.json` `engines.node >= 22.0.0`, CI, and `Dockerfile`) + `npm`
+- **Docker (optional):** Docker Engine + Compose for containerized production runs
+- **API Keys:** **None required** for core scheme search, deterministic eligibility audits, 32 fake-scheme redirects, or client-side PII blur. Optional **Gemini API key** (via `.env.local` or browser BYOK modal) enables server/client AI document & voice explanations.
 
-```bash
+### Windows (PowerShell)
+```powershell
 git clone https://github.com/smukulsaini369090-hub/LokSaathi.git
 cd LokSaathi
-npm install
-```
 
-### 2. Optional Environment Configuration
+# Install dependencies cleanly with React 19 peer alignment
+npm ci --legacy-peer-deps
 
-Create a `.env.local` file in the root directory if you want server-side Gemini Vision/Voice extraction or Upstash rate-limiting (the deterministic rules engine and 519-scheme catalog work with zero keys configured):
+# Optional: Copy env template for server-side Gemini Vision/Voice features
+Copy-Item .env.local.example .env.local
 
-```env
-GEMINI_API_KEY=your_gemini_api_key_here
-GEMINI_MODEL=gemini-3.5-flash-lite
-UPSTASH_REDIS_REST_URL=
-UPSTASH_REDIS_REST_TOKEN=
-```
-
-### 3. Run Development Server
-
-```bash
+# Start development server
 npm run dev
 ```
 
+### Linux / macOS (Bash / Zsh)
+```bash
+git clone https://github.com/smukulsaini369090-hub/LokSaathi.git
+cd LokSaathi
+
+npm ci --legacy-peer-deps
+cp .env.local.example .env.local   # Optional: edit GEMINI_API_KEY
+npm run dev
+```
 Open **[http://localhost:3000](http://localhost:3000)** in your browser.
 
 ---
 
-## Docker & Mobile PWA
+## Configuration, Docker & Mobile PWA
 
+- **Environment Variables (`.env.local` — optional, never commit secrets):**
+  - `GEMINI_API_KEY`: Optional server-side key for `/api/doc-explain` and `/api/voice-process` (users can alternatively enter their own BYOK key inside the browser `ApiKeyModal`).
+  - `GEMINI_MODEL`: Optional Gemini model override (defaults cleanly if unset).
+  - `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN`: Optional Upstash Redis distributed rate limiting (`lib/rate-limit.ts` falls back automatically to in-memory limiting locally).
 - **Self-Host with Docker:**
   ```bash
   docker compose up -d --build
@@ -113,9 +149,21 @@ LokSaathi is verified by a **139-test automated suite across 28 test files** (in
 # Run TypeScript type verification
 npx tsc --noEmit
 
-# Run all 139 unit, integration & security tests
-npx vitest run
+# Run Biome lint & formatting check
+npm run lint
 
-# Build production bundle
+# Run all 139 unit, integration & security tests
+npm test
+
+# Build production bundle (uses --webpack for @serwist/next service worker compilation)
 npm run build
 ```
+
+---
+
+## Troubleshooting
+
+- **Service worker (`sw.js`) not registering during `npm run dev`:** Expected by design — `next.config.ts` disables Serwist generation in `development` to avoid stale dev caching. Run `npm run build` followed by `npm start` to test full offline PWA caching.
+- **Direct `next build` fails without `--webpack`:** Always run `npm run build` (which executes `next build --webpack`) so `@serwist/next` compiles `app/sw.ts` cleanly.
+- **npm peer dependency warning on install:** Use `npm ci --legacy-peer-deps` (matching `Dockerfile` and GitHub CI) for clean deterministic installation.
+- **API routes return missing-key prompt in Voice/Doc Explain:** Configure `GEMINI_API_KEY` in `.env.local` or paste a key inside the UI **API Key** settings modal (`ApiKeyModal`); deterministic eligibility checking works with zero API keys.
