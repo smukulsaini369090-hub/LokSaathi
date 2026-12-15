@@ -1,26 +1,54 @@
 import type { Scheme, EligibilityRule } from "@/lib/scheme-types";
 
+export type KnownNcrSubRegion = "delhi_nct" | "haryana_ncr" | "up_ncr";
+export type NcrSubRegion = KnownNcrSubRegion | (string & {});
+export type MaritalStatus = "widow" | "divorced" | "married" | "single";
+export type RationCardType = "AAY" | "BPL" | "PHH" | "APL" | "none";
+export type EducationLevel =
+  | "below_5"
+  | "class_5_to_8"
+  | "class_9_to_12"
+  | "graduate"
+  | "postgraduate"
+  | "iti_diploma";
+
+export type SchemeSpecificAnswers = Record<
+  string,
+  Record<string, string | boolean | number>
+>;
+
 export interface UserProfile {
-  state: "delhi" | "haryana" | "up" | "punjab" | "other";
+  state: "delhi" | "haryana" | "up" | "punjab" | "other" | (string & {});
+  ncrSubRegion?: NcrSubRegion;
   age: number;
   gender: "male" | "female" | "other";
   occupation: string[];
   annual_income_inr: number;
   category: "general" | "obc" | "sc" | "st" | "ews";
+  maritalStatus?: MaritalStatus;
   land_owned_acres?: number;
   is_bpl?: boolean;
+  rationCardType?: RationCardType;
   has_bank_account?: boolean;
+  isBankAadhaarSeeded?: boolean;
   is_disabled?: boolean;
+  disabilityPercent?: number;
   is_minority?: boolean;
   household_size?: number;
+  residencyYears?: number;
   is_income_tax_payer?: boolean;
   is_government_employee?: boolean;
+  hasGovtEmployeeInFamily?: boolean;
   owns_pucca_house?: boolean;
+  ownsFourWheeler?: boolean;
   has_lpg_connection?: boolean;
   is_epfo_esic_member?: boolean;
   has_other_pension?: boolean;
   is_capf_ward?: boolean;
   is_phd_scholar?: boolean;
+  educationLevel?: EducationLevel;
+  documentsOwned?: string[];
+  schemeSpecificAnswers?: SchemeSpecificAnswers;
 }
 
 export interface SchemeMatch {

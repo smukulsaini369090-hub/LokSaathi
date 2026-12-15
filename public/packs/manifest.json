@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "totalSchemes": 519,
+  "lookupSlugs": {
+    "file": "lookup-slugs.157ef738.json",
+    "hash": "157ef738",
+    "count": 519,
+    "rawBytes": 45602,
+    "gzipBytes": 12330
+  },
+  "packs": {
+    "delhi": {
+      "file": "delhi.c4c9ebd8.json",
+      "count": 95,
+      "hash": "c4c9ebd8",
+      "rawBytes": 310614,
+      "gzipBytes": 43827
+    },
+    "haryana": {
+      "file": "haryana.e2375cd9.json",
+      "count": 119,
+      "hash": "e2375cd9",
+      "rawBytes": 362475,
+      "gzipBytes": 33319
+    },
+    "up": {
+      "file": "up.159db290.json",
+      "count": 112,
+      "hash": "159db290",
+      "rawBytes": 342911,
+      "gzipBytes": 36296
+    },
+    "punjab": {
+      "file": "punjab.ae6f35f2.json",
+      "count": 90,
+      "hash": "ae6f35f2",
+      "rawBytes": 262301,
+      "gzipBytes": 28746
+    },
+    "central": {
+      "file": "central.355ab54d.json",
+      "count": 103,
+      "hash": "355ab54d",
+      "rawBytes": 308820,
+      "gzipBytes": 36791
+    }
+  }
+}

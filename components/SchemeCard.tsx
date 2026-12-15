@@ -25,6 +25,8 @@ interface SchemeCardProps {
   language?: "hi" | "en";
   onSave?: (match: SchemeMatch) => void;
   onRemove?: (schemeId: string) => void;
+  onDeepVerify?: (schemeId: string) => void;
+  remainingChecksCount?: number;
 }
 
 export function SchemeCard({
@@ -32,6 +34,8 @@ export function SchemeCard({
   language = "hi",
   onSave,
   onRemove,
+  onDeepVerify,
+  remainingChecksCount,
 }: SchemeCardProps) {
   const { scheme, match_confidence, match_reason_hi, match_reason_en } = match;
   const [saved, setSaved] = useState(false);
@@ -215,17 +219,26 @@ export function SchemeCard({
           </div>
         )}
 
-        {/* Verification Date */}
-        <div className="mb-4 text-[11px] text-gray-400 flex items-center gap-1">
-          <Calendar className="w-3 h-3" />
-          <span>
-            {language === "hi" ? "आधिकारिक पोर्टल सत्यापन:" : "Last Verified:"}{" "}
-            {scheme.last_verified}
-          </span>
+        {/* Verification Date + Remaining Deep Checks Indicator */}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-400">
+          <div className="flex items-center gap-1">
+            <Calendar className="w-3 h-3" />
+            <span>
+              {language === "hi" ? "आधिकारिक पोर्टल सत्यापन:" : "Last Verified:"}{" "}
+              {scheme.last_verified}
+            </span>
+          </div>
+          {typeof remainingChecksCount === "number" && remainingChecksCount > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-bold">
+              {language === "hi"
+                ? `${remainingChecksCount} शर्तें जाँचना बाकी`
+                : `${remainingChecksCount} checks remaining`}
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Action Footer: Check Eligibility + Apply Link + WhatsApp Share */}
+      {/* Action Footer: Check Eligibility + Deep Verify + Apply Link + WhatsApp Share */}
       <div className="pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
         <Link
           href={`/schemes/${scheme.id}#eligibility-check`}
@@ -235,6 +248,26 @@ export function SchemeCard({
         >
           <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
           <span>{language === "hi" ? "पात्रता जांचें" : "Check"}</span>
+        </Link>
+
+        <Link
+          href={`/schemes?verify=${encodeURIComponent(scheme.id)}`}
+          prefetch={false}
+          onClick={(e) => {
+            if (onDeepVerify) {
+              e.preventDefault();
+              onDeepVerify(scheme.id);
+            }
+          }}
+          className="min-h-[44px] inline-flex items-center justify-center gap-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold py-2.5 px-3 rounded-xl border border-indigo-200 transition-colors shadow-2xs"
+          title={language === "hi" ? "AI से 100% पात्रता जाँचें" : "Deep-Verify in AI Sahayak"}
+        >
+          <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+          <span>
+            {language === "hi"
+              ? "AI से 100% पात्रता जाँचें"
+              : "Deep-Verify in AI Sahayak"}
+          </span>
         </Link>
 
         <a

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import Link from "next/link";
 import {
   Mic,
@@ -18,24 +18,43 @@ import {
 } from "lucide-react";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { useSpeechSynthesis } from "@/hooks/useSpeechSynthesis";
+import { DeepVerifyHeaderCard } from "@/components/DeepVerifyHeaderCard";
+import { DeepVerdictCard } from "@/components/DeepVerdictCard";
 import { getStoredApiKey } from "@/lib/client-api-key";
 import { runIntakeStateMachine } from "@/lib/intake-state-machine";
+import { auditSchemeDeeply, type DeepAuditResult } from "@/lib/scheme-verifier";
+import { detectSchemeRedirect, type SchemeRedirectEntry } from "@/lib/scheme-redirects";
+import {
+  getCitizenProfile,
+  saveCitizenProfile,
+  clearCitizenProfile,
+  subscribeCitizenProfile,
+  mergeUserProfileData,
+} from "@/lib/citizen-profile-store";
 import type { Scheme } from "@/lib/scheme-types";
 import type { UserProfile, SchemeMatch } from "@/lib/scheme-matcher";
-import type { EligibilityAuditResult } from "@/lib/eligibility-evaluator";
-import type { SchemeRedirectEntry } from "@/lib/scheme-redirects";
-import {
-  getStoredUserProfile,
-  saveStoredUserProfile,
-  clearStoredUserProfile,
-} from "@/lib/storage";
+import type { CoreEligibilityAuditResult as EligibilityAuditResult } from "@/lib/eligibility-core";
+import { getStoredUserProfile } from "@/lib/storage";
 
 export const VOICE_REQUEST_TIMEOUT_MS = 4500;
+
+function findSchemeInPool(idOrCode: string, schemes: Scheme[]): Scheme | null {
+  const key = idOrCode.trim().toLowerCase();
+  if (!key) return null;
+  return (
+    schemes.find(
+      (s) =>
+        s.id.toLowerCase() === key ||
+        (s.scheme_code && s.scheme_code.toLowerCase() === key)
+    ) || null
+  );
+}
 
 interface Message {
   role: "user" | "model";
   text: string;
   auditResult?: EligibilityAuditResult;
+  deepAudit?: DeepAuditResult;
   schemeRedirect?: SchemeRedirectEntry;
 }
 
@@ -61,6 +80,9 @@ interface VoiceInterviewProps {
   onProfileComplete: (profile: UserProfile, matches: SchemeMatch[]) => void;
   allSchemes?: Scheme[];
   onEnsureSchemes?: () => Promise<Scheme[]>;
+  verifySchemeId?: string | null;
+  onExitDeepVerify?: () => void;
+  onSwitchVerifyScheme?: (schemeId: string) => void;
 }
 
 const getDefaultChips = (lang: "hi" | "en") =>
@@ -182,20 +204,39 @@ export function VoiceInterview({
   onProfileComplete,
   allSchemes = [],
   onEnsureSchemes,
+  verifySchemeId = null,
+  onExitDeepVerify,
+  onSwitchVerifyScheme,
 }: VoiceInterviewProps) {
   const initialQuestion =
     language === "hi"
       ? "नमस्ते! 🙏 मैं आपका लोकसाथी हूँ। सटीक सरकारी योजनाओं की जांच के लिए मैं आपसे 4–5 छोटे सवाल पूछूँगा।\n\nशुरू करने के लिए बताइए—आप किस राज्य में रहते हैं या किस योजना के बारे में पूछना चाहते हैं?"
       : "Namaste! 🙏 I am LokSaathi. I will ask 4–5 quick questions to find welfare schemes accurately tailored to your profile.\n\nTo begin, which state do you live in (or which scheme would you like to check)?";
 
-  const [messages, setMessages] = useState<Message[]>([
-    { role: "model", text: initialQuestion },
-  ]);
+  const [messages, setMessages] = useState<Message[]>(() =>
+    verifySchemeId
+      ? [
+          {
+            role: "model",
+            text:
+              language === "hi"
+                ? "योजना की सभी सरकारी शर्तें और पात्रता नियम लोड हो रहे हैं..."
+                : "Loading verified statutory criteria and scheme exclusions...",
+          },
+        ]
+      : [{ role: "model", text: initialQuestion }]
+  );
   // Always start a clean intake session so stale EligibilityChecker localStorage data never skips questions
   const [profile, setProfile] = useState<Partial<UserProfile>>({});
   const [previousSavedProfile, setPreviousSavedProfile] =
     useState<Partial<UserProfile> | null>(null);
   const [targetSchemeId, setTargetSchemeId] = useState<string | null>(null);
+  const [internalVerifySchemeId, setInternalVerifySchemeId] = useState<string | null>(
+    verifySchemeId ?? null
+  );
+  const [localSchemesPool, setLocalSchemesPool] = useState<Scheme[]>(allSchemes);
+  const [isLoadingVerifyScheme, setIsLoadingVerifyScheme] = useState(false);
+  const [expectedField, setExpectedField] = useState<string | null>(null);
   const [needsDisambiguation, setNeedsDisambiguation] = useState(false);
   const [potentialCount, setPotentialCount] = useState<number | null>(null);
   const [pendingFields, setPendingFields] = useState<string[]>([
@@ -207,8 +248,8 @@ export function VoiceInterview({
   ]);
   const [typedInput, setTypedInput] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
-  const [suggestedChips, setSuggestedChips] = useState<string[]>(
-    getDefaultChips(language)
+  const [suggestedChips, setSuggestedChips] = useState<string[]>(() =>
+    verifySchemeId ? [] : getDefaultChips(language)
   );
 
   const { speak, stop, isPlaying } = useSpeechSynthesis();
@@ -224,22 +265,171 @@ export function VoiceInterview({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inFlightRef = useRef(false);
   const sessionVersionRef = useRef(0);
+  const lastDeepInitKeyRef = useRef<string | null>(null);
+
+  const activeDeepSchemeId =
+    verifySchemeId !== undefined && verifySchemeId !== null
+      ? verifySchemeId
+      : internalVerifySchemeId;
+  const isDeepVerifyMode = Boolean(activeDeepSchemeId);
+
+  const mergedSchemesPool = useMemo(() => {
+    return allSchemes.length > 0 ? allSchemes : localSchemesPool;
+  }, [allSchemes, localSchemesPool]);
+
+  useEffect(() => {
+    if (allSchemes.length > 0) {
+      setLocalSchemesPool(allSchemes);
+    }
+  }, [allSchemes]);
+
+  useEffect(() => {
+    setInternalVerifySchemeId(verifySchemeId ?? null);
+  }, [verifySchemeId]);
+
+  const targetDeepScheme = useMemo(() => {
+    if (!activeDeepSchemeId) return null;
+    return findSchemeInPool(activeDeepSchemeId, mergedSchemesPool);
+  }, [activeDeepSchemeId, mergedSchemesPool]);
+
+  const liveDeepAudit = useMemo<DeepAuditResult | null>(() => {
+    if (!isDeepVerifyMode || !activeDeepSchemeId) return null;
+    if (targetDeepScheme) {
+      return auditSchemeDeeply(targetDeepScheme, profile, mergedSchemesPool, language);
+    }
+    if (detectSchemeRedirect(activeDeepSchemeId)) {
+      return auditSchemeDeeply(activeDeepSchemeId, profile, mergedSchemesPool, language);
+    }
+    return null;
+  }, [isDeepVerifyMode, activeDeepSchemeId, targetDeepScheme, profile, mergedSchemesPool, language]);
 
   // Check on client mount if user has an earlier saved profile they might optionally load
   useEffect(() => {
+    if (isDeepVerifyMode) return;
     const saved = getStoredUserProfile();
     if (saved && Object.keys(saved).length >= 2) {
       setPreviousSavedProfile(saved);
     }
-  }, []);
+  }, [isDeepVerifyMode]);
 
-  // Sync greeting and chips if language changes while conversation hasn't started yet
+  // Subscribe to real-time live profile updates from EligibilityChecker / Catalog / tabs
   useEffect(() => {
-    if (messages.length === 1) {
+    const unsubscribe = subscribeCitizenProfile((latestProfile) => {
+      if (isDeepVerifyMode) {
+        setProfile((prev) => mergeUserProfileData(prev, latestProfile));
+        return;
+      }
+      if (Object.keys(latestProfile).length === 0) {
+        setPreviousSavedProfile(null);
+      } else {
+        setPreviousSavedProfile(latestProfile);
+      }
+    });
+    return unsubscribe;
+  }, [isDeepVerifyMode]);
+
+  // Initialize Deep-Verification Mode when verifySchemeId enters or changes
+  useEffect(() => {
+    if (!activeDeepSchemeId) {
+      lastDeepInitKeyRef.current = null;
+      return;
+    }
+
+    const redirectHit = detectSchemeRedirect(activeDeepSchemeId);
+    if (!targetDeepScheme && !redirectHit) {
+      if (onEnsureSchemes && !isLoadingVerifyScheme && mergedSchemesPool.length === 0) {
+        setIsLoadingVerifyScheme(true);
+        void onEnsureSchemes()
+          .then((loaded) => {
+            if (Array.isArray(loaded) && loaded.length > 0) {
+              setLocalSchemesPool(loaded);
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            setIsLoadingVerifyScheme(false);
+          });
+      }
+      return;
+    }
+
+    const initKey = `${activeDeepSchemeId}::${targetDeepScheme?.id || "redirect"}`;
+    if (lastDeepInitKeyRef.current === initKey) return;
+    lastDeepInitKeyRef.current = initKey;
+
+    const storedProfile = getCitizenProfile();
+    const hydratedProfile = mergeUserProfileData(storedProfile, {});
+    setProfile(hydratedProfile);
+    setPreviousSavedProfile(null);
+    setTargetSchemeId(targetDeepScheme?.id || activeDeepSchemeId);
+
+    const initialAudit = auditSchemeDeeply(
+      targetDeepScheme || activeDeepSchemeId,
+      hydratedProfile,
+      mergedSchemesPool,
+      language
+    );
+
+    const knownSummary =
+      language === "hi"
+        ? initialAudit.verifiedKnownSummary_hi
+        : initialAudit.verifiedKnownSummary_en;
+
+    const isTerminal =
+      initialAudit.shouldShortCircuit ||
+      initialAudit.status === "VERIFIED_ELIGIBLE" ||
+      initialAudit.status === "FIXABLE_GAP" ||
+      initialAudit.status === "REDIRECT_WARNING";
+
+    if (isTerminal) {
+      const headline =
+        language === "hi" ? initialAudit.headline_hi : initialAudit.headline_en;
+      setExpectedField(null);
+      setSuggestedChips([]);
+      setMessages([
+        {
+          role: "model",
+          text: knownSummary ? `${knownSummary}\n\n${headline}` : headline,
+          deepAudit: initialAudit,
+          ...(initialAudit.redirectEntry ? { schemeRedirect: initialAudit.redirectEntry } : {}),
+        },
+      ]);
+    } else if (initialAudit.nextCriterion) {
+      const nextQ =
+        language === "hi"
+          ? initialAudit.nextCriterion.question_hi
+          : initialAudit.nextCriterion.question_en;
+      setExpectedField(
+        initialAudit.nextCriterion.field || initialAudit.nextCriterion.storageKey || null
+      );
+      setSuggestedChips(
+        language === "hi"
+          ? initialAudit.nextCriterion.chips_hi
+          : initialAudit.nextCriterion.chips_en
+      );
+      setMessages([
+        {
+          role: "model",
+          text: knownSummary ? `${knownSummary}\n\n${nextQ}` : nextQ,
+        },
+      ]);
+    }
+  }, [
+    activeDeepSchemeId,
+    targetDeepScheme,
+    mergedSchemesPool,
+    onEnsureSchemes,
+    isLoadingVerifyScheme,
+    language,
+  ]);
+
+  // Sync greeting and chips if language changes while general conversation hasn't started yet
+  useEffect(() => {
+    if (!isDeepVerifyMode && messages.length === 1) {
       setMessages([{ role: "model", text: initialQuestion }]);
       setSuggestedChips(getDefaultChips(language));
     }
-  }, [language, initialQuestion, messages.length]);
+  }, [isDeepVerifyMode, language, initialQuestion, messages.length]);
 
   // Auto-scroll chat
   useEffect(() => {
@@ -256,15 +446,73 @@ export function VoiceInterview({
     }
   }, [transcript, isRecording]);
 
+  const handleExitDeepVerifyAction = () => {
+    lastDeepInitKeyRef.current = null;
+    setInternalVerifySchemeId(null);
+    setTargetSchemeId(null);
+    setExpectedField(null);
+    setMessages([{ role: "model", text: initialQuestion }]);
+    setSuggestedChips(getDefaultChips(language));
+    if (onExitDeepVerify) {
+      onExitDeepVerify();
+    }
+  };
+
+  const handleSwitchSchemeAction = (nextSchemeId: string) => {
+    lastDeepInitKeyRef.current = null;
+    if (onSwitchVerifyScheme) {
+      onSwitchVerifyScheme(nextSchemeId);
+    } else {
+      setInternalVerifySchemeId(nextSchemeId);
+    }
+  };
+
+  const handleConfirmDocumentsReady = (schemeId: string, docNames: string[]) => {
+    const existingOwned = Array.isArray(profile.documentsOwned) ? profile.documentsOwned : [];
+    const mergedDocs = Array.from(new Set([...existingOwned, ...docNames]));
+    const updated = mergeUserProfileData(profile, {
+      documentsOwned: mergedDocs,
+      isBankAadhaarSeeded: true,
+      has_bank_account: true,
+      schemeSpecificAnswers: {
+        ...(profile.schemeSpecificAnswers || {}),
+        [schemeId]: {
+          ...((profile.schemeSpecificAnswers || {})[schemeId] || {}),
+          documents_confirmed: true,
+          bank_aadhaar_seeded: true,
+        },
+      },
+    });
+    setProfile(updated);
+    saveCitizenProfile(updated);
+
+    const targetObj =
+      findSchemeInPool(schemeId, mergedSchemesPool) || targetDeepScheme || schemeId;
+    const verifiedAudit = auditSchemeDeeply(targetObj, updated, mergedSchemesPool, language);
+    setSuggestedChips([]);
+    setExpectedField(null);
+    setMessages((prev) => [
+      ...prev,
+      {
+        role: "model",
+        text: language === "hi" ? verifiedAudit.headline_hi : verifiedAudit.headline_en,
+        deepAudit: verifiedAudit,
+      },
+    ]);
+  };
+
   const handleResetSession = () => {
     sessionVersionRef.current += 1;
     inFlightRef.current = false;
     setIsProcessing(false);
     stop();
-    clearStoredUserProfile();
+    clearCitizenProfile();
     setProfile({});
     setPreviousSavedProfile(null);
     setTargetSchemeId(null);
+    setInternalVerifySchemeId(null);
+    lastDeepInitKeyRef.current = null;
+    setExpectedField(null);
     setNeedsDisambiguation(false);
     setPotentialCount(null);
     setPendingFields([
@@ -277,6 +525,9 @@ export function VoiceInterview({
     setTypedInput("");
     setMessages([{ role: "model", text: initialQuestion }]);
     setSuggestedChips(getDefaultChips(language));
+    if (isDeepVerifyMode && onExitDeepVerify) {
+      onExitDeepVerify();
+    }
   };
 
   const handleLoadSavedProfile = async () => {
@@ -333,18 +584,18 @@ export function VoiceInterview({
   const processProfileResponse = async (data: any, userQueryText?: string) => {
     const updatedProfile: Partial<UserProfile> = data.merged_profile
       ? data.merged_profile
-      : {
-          ...profile,
-          ...(data.extracted_profile_updates || {}),
-        };
+      : mergeUserProfileData(profile, data.extracted_profile_updates || {});
 
     setProfile(updatedProfile);
     if (Object.keys(updatedProfile).length > 0) {
-      saveStoredUserProfile(updatedProfile);
+      saveCitizenProfile(updatedProfile);
     }
 
     if (data.target_scheme?.id) {
       setTargetSchemeId(data.target_scheme.id);
+    }
+    if ("expected_field" in data) {
+      setExpectedField(data.expected_field ?? null);
     }
     setNeedsDisambiguation(Boolean(data.needs_state_disambiguation));
 
@@ -360,16 +611,50 @@ export function VoiceInterview({
       setSuggestedChips(data.suggested_chips);
     }
 
-    const nextQuestion =
-      data.next_question ||
-      (language === "hi"
-        ? "कृपया अपना अगला विवरण साझा करें:"
-        : "Could you share your next detail?");
+    const activeSchemeForDeep =
+      isDeepVerifyMode && (targetDeepScheme || activeDeepSchemeId)
+        ? targetDeepScheme || activeDeepSchemeId!
+        : null;
+
+    const computedDeepAudit: DeepAuditResult | undefined =
+      data.deep_audit ||
+      (activeSchemeForDeep
+        ? auditSchemeDeeply(
+            activeSchemeForDeep,
+            updatedProfile,
+            mergedSchemesPool,
+            language
+          )
+        : undefined);
+
+    const shouldRenderDeepVerdict = Boolean(
+      computedDeepAudit &&
+        (computedDeepAudit.shouldShortCircuit ||
+          computedDeepAudit.status === "VERIFIED_ELIGIBLE" ||
+          computedDeepAudit.status === "FIXABLE_GAP" ||
+          computedDeepAudit.status === "REDIRECT_WARNING" ||
+          !computedDeepAudit.nextCriterion)
+    );
+
+    const nextQuestion = shouldRenderDeepVerdict && computedDeepAudit
+      ? data.next_question ||
+        (language === "hi"
+          ? computedDeepAudit.headline_hi
+          : computedDeepAudit.headline_en)
+      : data.next_question ||
+        (language === "hi"
+          ? "कृपया अपना अगला विवरण साझा करें:"
+          : "Could you share your next detail?");
 
     const auditResult: EligibilityAuditResult | undefined =
-      data.eligibility_audit || undefined;
+      !isDeepVerifyMode && data.eligibility_audit ? data.eligibility_audit : undefined;
     const schemeRedirect: SchemeRedirectEntry | undefined =
       data.scheme_redirect || undefined;
+
+    if (shouldRenderDeepVerdict) {
+      setExpectedField(null);
+      setSuggestedChips([]);
+    }
 
     // Append model message first so user always sees acknowledgement/verdict
     setMessages((prev) => [
@@ -378,13 +663,17 @@ export function VoiceInterview({
         role: "model",
         text: nextQuestion,
         auditResult,
+        ...(shouldRenderDeepVerdict && computedDeepAudit
+          ? { deepAudit: computedDeepAudit }
+          : {}),
         schemeRedirect,
       },
     ]);
 
     // STRICT COMPLETENESS GUARD:
-    // NEVER dump schemes or unmount chat unless the authoritative state machine returned is_profile_complete === true
-    if (data.is_profile_complete === true) {
+    // Never leave Deep-Verification mode automatically when a verdict renders in-chat;
+    // in General Discovery mode, transition cleanly only when is_profile_complete === true.
+    if (!isDeepVerifyMode && data.is_profile_complete === true) {
       let finalMatches: SchemeMatch[] = Array.isArray(data.matched_schemes)
         ? data.matched_schemes
         : [];
@@ -448,7 +737,7 @@ export function VoiceInterview({
     forceComplete = false,
     acknowledgmentOverride?: string
   ) => {
-    let schemesPool = allSchemes;
+    let schemesPool = mergedSchemesPool;
     if (schemesPool.length === 0 && onEnsureSchemes) {
       try {
         const ensured = await Promise.race<Scheme[]>([
@@ -457,20 +746,24 @@ export function VoiceInterview({
         ]);
         if (Array.isArray(ensured) && ensured.length > 0) {
           schemesPool = ensured;
+          setLocalSchemesPool(ensured);
         }
       } catch {}
     }
 
+    const effectiveTargetId = activeDeepSchemeId || targetSchemeId;
     const stateOutput = runIntakeStateMachine({
       userMessage: userText,
       currentProfile: customProfile || profile,
       llmResult: acknowledgmentOverride
         ? { acknowledgment: acknowledgmentOverride, is_complete: false }
         : null,
-      targetSchemeId,
+      targetSchemeId: effectiveTargetId,
       forceComplete,
       allSchemes: schemesPool,
       language,
+      expectedField: expectedField ?? undefined,
+      auditMode: isDeepVerifyMode ? "deep_verify" : "general",
     });
 
     await processProfileResponse(
@@ -478,6 +771,7 @@ export function VoiceInterview({
         extracted_profile_updates: stateOutput.extracted_profile_updates,
         merged_profile: stateOutput.merged_profile,
         pending_fields: stateOutput.pending_fields,
+        expected_field: stateOutput.expected_field ?? null,
         needs_state_disambiguation: stateOutput.needs_state_disambiguation,
         potential_schemes_count: stateOutput.potential_schemes_count,
         next_question: stateOutput.next_question,
@@ -489,6 +783,9 @@ export function VoiceInterview({
         target_scheme: stateOutput.target_scheme,
         scheme_redirect: stateOutput.scheme_redirect || null,
         eligibility_audit: stateOutput.eligibility_audit,
+        deep_audit: stateOutput.deep_audit,
+        adaptive_next: stateOutput.adaptive_next,
+        tiered_summary: stateOutput.tiered_summary,
       },
       userText
     );
@@ -535,7 +832,9 @@ export function VoiceInterview({
             mime_type: mimeType || audioBlob.type || "audio/wav",
             conversation_history: messages,
             user_profile: profile,
-            target_scheme_id: targetSchemeId,
+            target_scheme_id: activeDeepSchemeId || targetSchemeId,
+            expected_field: expectedField,
+            audit_mode: isDeepVerifyMode ? "deep_verify" : "general",
             language,
           });
           if (sessionVersionRef.current !== requestVersion) return;
@@ -597,7 +896,9 @@ export function VoiceInterview({
         transcript: trimmed,
         conversation_history: messages,
         user_profile: options.customProfile || profile,
-        target_scheme_id: targetSchemeId,
+        target_scheme_id: activeDeepSchemeId || targetSchemeId,
+        expected_field: expectedField,
+        audit_mode: isDeepVerifyMode ? "deep_verify" : "general",
         force_complete: Boolean(options.forceComplete),
         language,
       });
@@ -650,7 +951,19 @@ export function VoiceInterview({
 
   return (
     <div className="flex flex-col h-full max-w-2xl mx-auto w-full px-3 sm:px-4 py-2">
+      {/* Sticky Deep-Audit Header Card when verifying a specific scheme */}
+      {isDeepVerifyMode && activeDeepSchemeId && (
+        <DeepVerifyHeaderCard
+          audit={liveDeepAudit}
+          targetSchemeId={activeDeepSchemeId}
+          isLoadingScheme={isLoadingVerifyScheme}
+          language={language}
+          onExitAudit={handleExitDeepVerifyAction}
+        />
+      )}
+
       {/* Live Profile Progress Bar + Start Fresh Reset */}
+      {!isDeepVerifyMode && (
       <div className="mb-3 p-3 bg-linear-to-r from-slate-50 via-blue-50/70 to-indigo-50/70 border border-blue-200/80 rounded-2xl shadow-2xs space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -726,8 +1039,8 @@ export function VoiceInterview({
           <div className="pt-1.5 border-t border-blue-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold text-blue-900">
               {language === "hi"
-                ? `🎯 ${potentialCount} संभावित योजनाएं — सटीक मिलान के लिए ${Math.max(1, corePendingCount)} सवाल शेष`
-                : `🎯 ${potentialCount} potential schemes — answer ${Math.max(1, corePendingCount)} more detail(s) for exact results`}
+                ? `🎯 519 → ${potentialCount} संभावित योजनाएं — सटीक मिलान के लिए ${Math.max(1, corePendingCount)} सवाल शेष`
+                : `🎯 519 → ${potentialCount} potential schemes — answer ${Math.max(1, corePendingCount)} more detail(s) for exact results`}
             </span>
             <button
               type="button"
@@ -741,9 +1054,10 @@ export function VoiceInterview({
           </div>
         )}
       </div>
+      )}
 
-      {/* Optional Saved Profile Restore Prompt (only before first message is sent) */}
-      {previousSavedProfile && messages.length === 1 && (
+      {/* Optional Saved Profile Restore Prompt (only before first message is sent in general mode) */}
+      {!isDeepVerifyMode && previousSavedProfile && messages.length === 1 && (
         <div className="mb-3 p-2.5 bg-amber-50/80 border border-amber-200 rounded-xl flex items-center justify-between gap-2 text-xs">
           <span className="text-amber-950 font-medium">
             {language === "hi"
@@ -770,6 +1084,7 @@ export function VoiceInterview({
         {messages.map((msg, idx) => (
           <div
             key={idx}
+            data-testid={msg.role === "model" ? "chat-model-message" : "chat-user-message"}
             className={`flex ${
               msg.role === "user" ? "justify-end" : "justify-start"
             }`}
@@ -935,6 +1250,16 @@ export function VoiceInterview({
                   </div>
                 </div>
               )}
+
+              {/* Institutional Pre-Verification Deep Verdict Card */}
+              {msg.deepAudit && (
+                <DeepVerdictCard
+                  audit={msg.deepAudit}
+                  language={language}
+                  onVerifyAlternative={handleSwitchSchemeAction}
+                  onConfirmDocumentsReady={handleConfirmDocumentsReady}
+                />
+              )}
             </div>
           </div>
         ))}
@@ -968,8 +1293,8 @@ export function VoiceInterview({
       </div>
 
       {/* Dynamic Contextual Suggestion Chips */}
-      {suggestedChips.length > 0 && (
-        <div className="mb-3">
+      {suggestedChips.length > 0 && (!isDeepVerifyMode || Boolean(liveDeepAudit)) && (
+        <div className="mb-3" data-testid="quick-reply-chips">
           <div className="text-xs text-slate-500 font-medium mb-1.5 flex items-center gap-1">
             <Sparkles className="w-3 h-3 text-amber-500" />
             <span>

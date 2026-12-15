@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { loadAllSchemes } from "@/lib/schemes-loader";
+import { getSitemapEntriesFast } from "@/lib/schemes-loader";
 
 const BASE_URL = "https://lok-saathi.vercel.app";
 
@@ -42,7 +42,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
   ];
 
-  const schemes = loadAllSchemes();
+  const schemes = getSitemapEntriesFast();
   const schemeRoutes: MetadataRoute.Sitemap = schemes.map((scheme) => ({
     url: `${BASE_URL}/schemes/${scheme.id}`,
     lastModified: scheme.last_verified ? new Date(scheme.last_verified) : undefined,

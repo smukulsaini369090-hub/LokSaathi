@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "trustedSuffixes": [
+    ".gov.in",
+    ".nic.in",
+    ".org.in",
+    ".ac.in",
+    ".edu.in",
+    ".res.in"
+  ],
+  "trustedExactHosts": [
+    "lok-saathi.vercel.app"
+  ],
+  "verifiedNonGovHosts": [
+    "agrimachinerypb.com",
+    "ahidf.udyamimitra.in",
+    "caneup.in",
+    "chirayuayushmanharyana.in",
+    "delhishelterboard.in",
+    "investharyana.in",
+    "maandhan.in",
+    "nikshay.in",
+    "nlm.udyamimitra.in",
+    "odopup.in",
+    "pddb.in",
+    "pgrkam.com",
+    "plrs.org.in",
+    "pmcaresforchildren.in",
+    "pmvidyalaxmi.co.in",
+    "prernaup.in",
+    "pspcl.in",
+    "skpuplabour.in",
+    "ssapunjab.org",
+    "sudaup.org",
+    "upbarcouncil.com",
+    "upbocw.in",
+    "updharmarthkarya.in",
+    "upevsubsidy.in",
+    "upmatikala.in",
+    "upmip.in",
+    "upnedasolarrooftopportal.com",
+    "uppcl.org",
+    "upsrlm.org",
+    "upssb.in",
+    "www.alimco.in",
+    "www.cgtmse.in",
+    "www.jansamarth.in",
+    "www.npci.org.in",
+    "www.npscra.nsdl.co.in",
+    "www.standupmitra.in"
+  ]
+}

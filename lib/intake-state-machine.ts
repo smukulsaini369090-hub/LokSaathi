@@ -9,10 +9,29 @@ import type { Scheme } from "@/lib/scheme-types";
 import { matchSchemes, type UserProfile, type SchemeMatch } from "@/lib/scheme-matcher";
 import {
   detectTargetScheme,
-  evaluateSchemeEligibility,
-  type EligibilityAuditResult,
-} from "@/lib/eligibility-evaluator";
+  evaluateSchemeEligibilityCore,
+  type CoreEligibilityAuditResult as EligibilityAuditResult,
+} from "@/lib/eligibility-core";
+import {
+  detectStateFromText,
+  getJurisdictionDisplayName,
+  getNcrChips,
+  getStateChips,
+  isDelhiNCRAmbiguousFromRegistry,
+} from "@/lib/jurisdictions";
 import { detectSchemeRedirect, type SchemeRedirectEntry } from "@/lib/scheme-redirects";
+import { mergeUserProfileData } from "@/lib/storage";
+import {
+  auditSchemeDeeply,
+  parseSchemeVerifyReply,
+  type DeepAuditResult,
+} from "@/lib/scheme-verifier";
+import {
+  selectAdaptiveNextQuestion,
+  categorizeSchemesIntoTiers,
+  type AdaptiveNextQuestion,
+  type TieredSchemeResults,
+} from "@/lib/adaptive-questioner";
 
 export type CoreIntakeField =
   | "state"
@@ -41,6 +60,8 @@ export interface IntakeStateMachineInput {
     is_complete?: boolean;
   } | null;
   targetSchemeId?: string | null;
+  expectedField?: string;
+  auditMode?: "general" | "deep_verify";
   forceComplete?: boolean;
   allSchemes: Scheme[];
   language: "hi" | "en";
@@ -58,6 +79,10 @@ export interface IntakeStateMachineOutput {
   matched_schemes: SchemeMatch[];
   target_scheme: { id: string; name: { hi: string; en: string }; scheme_code?: string } | null;
   eligibility_audit: EligibilityAuditResult | null;
+  deep_audit?: DeepAuditResult | null;
+  expected_field?: string;
+  adaptive_next?: AdaptiveNextQuestion | null;
+  tiered_summary?: TieredSchemeResults["totals"] | null;
   scheme_redirect?: SchemeRedirectEntry | null;
 }
 
@@ -66,37 +91,7 @@ export interface IntakeStateMachineOutput {
  * NCT of Delhi vs Haryana NCR (Gurugram/Faridabad) vs UP NCR (Noida/Ghaziabad).
  */
 export function isDelhiNCRAmbiguous(text: string): boolean {
-  const lower = (text || "").toLowerCase();
-  const mentionsNcr =
-    /\bncr\b/i.test(lower) ||
-    lower.includes("एनसीआर") ||
-    lower.includes("delhi ncr") ||
-    lower.includes("दिल्ली ncr") ||
-    lower.includes("दिल्ली (ncr)");
-  if (!mentionsNcr) return false;
-
-  const hasConcreteState =
-    /\bnct\b/i.test(lower) ||
-    lower.includes("haryana") ||
-    lower.includes("हरियाणा") ||
-    lower.includes("gurgaon") ||
-    lower.includes("gurugram") ||
-    lower.includes("गुरुग्राम") ||
-    lower.includes("faridabad") ||
-    lower.includes("फरीदाबाद") ||
-    lower.includes("sonipat") ||
-    lower.includes("सोनीपत") ||
-    /\bup\b/i.test(lower) ||
-    lower.includes("uttar pradesh") ||
-    lower.includes("उत्तर प्रदेश") ||
-    lower.includes("यूपी") ||
-    lower.includes("noida") ||
-    lower.includes("नोएडा") ||
-    lower.includes("ghaziabad") ||
-    lower.includes("गाज़ियाबाद") ||
-    lower.includes("गाजियाबाद");
-
-  return !hasConcreteState;
+  return isDelhiNCRAmbiguousFromRegistry(text);
 }
 
 function getNextMissingCoreField(profile: Partial<UserProfile>): CoreIntakeField | null {
@@ -152,61 +147,10 @@ export function extractRuleBasedProfile(
   const lower = raw.toLowerCase();
   const updates: Partial<UserProfile> = {};
 
-  // 1. State extraction (respecting Delhi NCR disambiguation)
-  if (!isDelhiNCRAmbiguous(raw)) {
-    if (
-      lower.includes("haryana") ||
-      lower.includes("हरियाणा") ||
-      /\bhr\b/.test(lower) ||
-      lower.includes("gurugram") ||
-      lower.includes("gurgaon") ||
-      lower.includes("गुरुग्राम") ||
-      lower.includes("faridabad") ||
-      lower.includes("फरीदाबाद") ||
-      lower.includes("sonipat") ||
-      lower.includes("rohtak")
-    ) {
-      updates.state = "haryana";
-    } else if (
-      lower.includes("uttar pradesh") ||
-      lower.includes("उत्तर प्रदेश") ||
-      lower.includes("यूपी") ||
-      /\bup\b/.test(lower) ||
-      lower.includes("noida") ||
-      lower.includes("नोएडा") ||
-      lower.includes("ghaziabad") ||
-      lower.includes("गाजियाबाद") ||
-      lower.includes("गाज़ियाबाद") ||
-      lower.includes("lucknow") ||
-      lower.includes("लखनऊ")
-    ) {
-      updates.state = "up";
-    } else if (
-      lower.includes("punjab") ||
-      lower.includes("पंजाब") ||
-      /\bpb\b/.test(lower) ||
-      lower.includes("ludhiana") ||
-      lower.includes("amritsar") ||
-      lower.includes("sangrur")
-    ) {
-      updates.state = "punjab";
-    } else if (
-      lower.includes("delhi") ||
-      lower.includes("दिल्ली") ||
-      /\bnct\b/.test(lower) ||
-      /\bdl\b/.test(lower)
-    ) {
-      updates.state = "delhi";
-    } else if (
-      lower.includes("अन्य राज्य") ||
-      lower.includes("other state") ||
-      lower.includes("bihar") ||
-      lower.includes("rajasthan") ||
-      lower.includes("मध्य प्रदेश") ||
-      lower.includes("महाराष्ट्र")
-    ) {
-      updates.state = "other";
-    }
+  // 1. State extraction (respecting Delhi NCR disambiguation via jurisdictions registry)
+  const detectedState = detectStateFromText(raw);
+  if (detectedState) {
+    updates.state = detectedState;
   }
 
   // 2. Annual income extraction (parse BEFORE age so large digits aren't misread as age)
@@ -242,6 +186,12 @@ export function extractRuleBasedProfile(
   }
 
   // 3. Age extraction (digits 1-110 with explicit age cues OR contextual short reply OR quick age chips)
+  // Strictly guard against residency duration strings (e.g., "8 साल से रह रहा हूँ" must NEVER overwrite age!)
+  const isResidencyContext =
+    expectedField === "residencyYears" ||
+    /\d{1,2}\+?\s*(?:साल|वर्ष|yrs?|years?|saal)\s*(?:से|se\b|निवासी|living|residen|stay)/i.test(raw) ||
+    /(?:रह\s*रहा|रह\s*रही|रह\s*रहे|निवासी|residency|domicile|living\s*here)/i.test(lower);
+
   if (lower.includes("18–25") || lower.includes("18-25")) {
     updates.age = 22;
   } else if (lower.includes("26–40") || lower.includes("26-40")) {
@@ -251,14 +201,20 @@ export function extractRuleBasedProfile(
   } else if (lower.includes("60+") || lower.includes("60 वर्ष से अधिक")) {
     updates.age = 65;
   } else {
-    const explicitAgeMatch =
-      raw.match(/(\d{1,3})\s*(?:साल|वर्ष|yrs?|years?|saal)/i) ||
-      raw.match(/(?:age|umar|उम्र|आयु)\s*(?:is|hai|:|-)?\s*(\d{1,3})\b/i);
+    const anchoredAgeMatch =
+      raw.match(/(?:age|umar|उम्र|आयु)\s*(?:is|hai|के|:|-)?\s*(\d{1,3})\b/i) ||
+      raw.match(/(\d{1,3})\s*(?:साल|वर्ष|yrs?|years?|saal)\s*(?:का|की|के|ka|ki|ke|old|हूँ|हूं)/i);
+    const unanchoredAgeMatch = !isResidencyContext
+      ? raw.match(/(\d{1,3})\s*(?:साल|वर्ष|yrs?|years?|saal)/i)
+      : null;
+    const explicitAgeMatch = anchoredAgeMatch || unanchoredAgeMatch;
+
     if (explicitAgeMatch) {
       const parsedAge = parseInt(explicitAgeMatch[1], 10);
       if (parsedAge >= 1 && parsedAge <= 110) updates.age = parsedAge;
     } else if (
       /^\d{1,3}$/.test(raw) &&
+      !isResidencyContext &&
       (expectedField === "age" ||
         (existingProfile.state && (existingProfile.age === undefined || existingProfile.age === null)))
     ) {
@@ -425,16 +381,13 @@ export function extractRuleBasedProfile(
     updates.is_income_tax_payer = false;
   }
 
-  return updates;
+  // Merge nuanced deep civic / exclusion extractions (taxpayer, govt family, residency, ration, DBT, 4-wheeler, marital)
+  const { profilePatch: deepPatch } = parseSchemeVerifyReply(raw, undefined, expectedField);
+  return {
+    ...deepPatch,
+    ...updates,
+  };
 }
-
-const STATE_NAME_DISPLAY: Record<string, { hi: string; en: string }> = {
-  delhi: { hi: "दिल्ली (NCT)", en: "Delhi (NCT)" },
-  haryana: { hi: "हरियाणा", en: "Haryana" },
-  up: { hi: "उत्तर प्रदेश", en: "Uttar Pradesh" },
-  punjab: { hi: "पंजाब", en: "Punjab" },
-  other: { hi: "अन्य राज्य / केंद्र", en: "Other State / Central" },
-};
 
 function buildPromptAndChipsForField(
   field: string,
@@ -451,18 +404,7 @@ function buildPromptAndChipsForField(
           language === "hi"
             ? "दिल्ली-एनसीआर में सरकारी योजनाओं की पात्रता आपके असली निवास राज्य (राशन कार्ड / आधार के पते) पर निर्भर करती है। कृपया बताएं आप किस क्षेत्र के निवासी हैं?"
             : "In Delhi NCR, welfare eligibility depends strictly on your legal state of residence. Please select which jurisdiction applies to you:",
-        chips:
-          language === "hi"
-            ? [
-                "🏛️ दिल्ली (NCT)",
-                "🌾 हरियाणा NCR (गुरुग्राम/फरीदाबाद)",
-                "🏛️ यूपी NCR (नोएडा/गाजियाबाद)",
-              ]
-            : [
-                "🏛️ Delhi (NCT)",
-                "🌾 Haryana NCR (Gurugram/Faridabad)",
-                "🏛️ UP NCR (Noida/Ghaziabad)",
-              ],
+        chips: getNcrChips(language),
       };
 
     case "state":
@@ -472,15 +414,12 @@ function buildPromptAndChipsForField(
           (language === "hi"
             ? "कृपया बताइए आप किस राज्य के निवासी हैं?"
             : "Which state do you currently reside in?"),
-        chips:
-          language === "hi"
-            ? ["🏛️ दिल्ली (NCT)", "🏛️ उत्तर प्रदेश (UP)", "🌾 पंजाब (PB)", "🌾 हरियाणा (HR)", "🇮🇳 अन्य राज्य"]
-            : ["🏛️ Delhi (NCT)", "🏛️ Uttar Pradesh (UP)", "🌾 Punjab (PB)", "🌾 Haryana (HR)", "🇮🇳 Other State"],
+        chips: getStateChips(language),
       };
 
     case "age": {
       const stateDisp = merged.state
-        ? STATE_NAME_DISPLAY[merged.state]?.[language] || merged.state.toUpperCase()
+        ? getJurisdictionDisplayName(merged.state, language)
         : "";
       const stateAck =
         !customAck && stateDisp
@@ -608,6 +547,8 @@ export function runIntakeStateMachine(
     currentProfile = {},
     llmResult,
     targetSchemeId,
+    expectedField,
+    auditMode,
     forceComplete = false,
     allSchemes,
     language,
@@ -616,14 +557,19 @@ export function runIntakeStateMachine(
   const baseProfile: Partial<UserProfile> = { ...(currentProfile || {}) };
   const needsStateDisambiguation = isDelhiNCRAmbiguous(userMessage) && !baseProfile.state;
 
-  const nextMissingBeforeTurn = getNextMissingCoreField(baseProfile) || undefined;
+  const nextMissingBeforeTurn = expectedField || getNextMissingCoreField(baseProfile) || undefined;
   const ruleUpdates = extractRuleBasedProfile(userMessage, baseProfile, nextMissingBeforeTurn);
 
+  // Extract target-scheme specific answers when auditing a specific scheme
+  const schemeReply = targetSchemeId
+    ? parseSchemeVerifyReply(userMessage, targetSchemeId, nextMissingBeforeTurn)
+    : { profilePatch: {} };
+
   // Combine Gemini updates (if any) with deterministic rule extraction
-  const combinedUpdates: Partial<UserProfile> = {
-    ...(llmResult?.profile_updates || {}),
-    ...ruleUpdates,
-  };
+  const combinedUpdates: Partial<UserProfile> = mergeUserProfileData(
+    llmResult?.profile_updates || {},
+    mergeUserProfileData(ruleUpdates, schemeReply.profilePatch)
+  );
 
   // CRITICAL: Never allow Gemini or heuristics to blindly lock in "delhi" if citizen said "Delhi NCR"
   if (needsStateDisambiguation) {
@@ -633,20 +579,15 @@ export function runIntakeStateMachine(
   // Normalize category if skip button tapped on category stage
   const userTappedSkip = isSkipOrShowNowIntent(userMessage) || forceComplete;
 
-  const mergedProfile: Partial<UserProfile> = {
-    ...baseProfile,
-    ...combinedUpdates,
-  };
-
-  // Preserve accumulated occupation array safely if both base and update had values
-  if (baseProfile.occupation?.length && combinedUpdates.occupation?.length) {
-    mergedProfile.occupation = Array.from(
-      new Set([...baseProfile.occupation, ...combinedUpdates.occupation])
-    );
-  }
+  const mergedProfile: Partial<UserProfile> = mergeUserProfileData(
+    baseProfile,
+    combinedUpdates
+  );
 
   // Check if query references a discontinued, merged, or viral/fake scheme name
-  const schemeRedirect = targetSchemeId ? null : detectSchemeRedirect(userMessage);
+  const schemeRedirect = targetSchemeId
+    ? detectSchemeRedirect(targetSchemeId)
+    : detectSchemeRedirect(userMessage);
 
   // Check if query targets a specific scheme (direct target ID, keyword, code, or redirect replacement)
   let targetScheme: Scheme | null = targetSchemeId
@@ -656,6 +597,44 @@ export function runIntakeStateMachine(
           s.scheme_code?.toLowerCase() === targetSchemeId.toLowerCase()
       ) || null
     : detectTargetScheme(userMessage, allSchemes);
+
+  if (targetSchemeId && !targetScheme && schemeRedirect) {
+    const redirectDeepAudit = auditSchemeDeeply(
+      targetSchemeId,
+      mergedProfile,
+      allSchemes,
+      language
+    );
+    const matched = matchSchemes(mergedProfile, allSchemes);
+    return {
+      extracted_profile_updates: combinedUpdates,
+      merged_profile: mergedProfile,
+      next_question:
+        language === "hi"
+          ? `${redirectDeepAudit.headline_hi}\n\n${redirectDeepAudit.gadbadSummary_hi}`
+          : `${redirectDeepAudit.headline_en}\n\n${redirectDeepAudit.gadbadSummary_en}`,
+      suggested_chips:
+        redirectDeepAudit.alternativeSchemes.length > 0
+          ? redirectDeepAudit.alternativeSchemes.map(
+              (m) =>
+                `${language === "hi" ? "सक्रिय योजना जांचें:" : "Verify active scheme:"} ${
+                  m.scheme.scheme_code || m.scheme.id
+                }`
+            )
+          : language === "hi"
+          ? ["सभी उपयुक्त योजनाएं खोजें"]
+          : ["Discover all eligible schemes"],
+      is_profile_complete: false,
+      needs_state_disambiguation: false,
+      pending_fields: getPendingCoreFields(mergedProfile),
+      potential_schemes_count: matched.length,
+      matched_schemes: matched,
+      target_scheme: null,
+      eligibility_audit: null,
+      deep_audit: redirectDeepAudit,
+      scheme_redirect: schemeRedirect,
+    };
+  }
 
   if (!targetScheme && schemeRedirect && schemeRedirect.replacement_codes.length > 0) {
     for (const code of schemeRedirect.replacement_codes) {
@@ -698,9 +677,110 @@ export function runIntakeStateMachine(
 
   let eligibilityAudit: EligibilityAuditResult | null = null;
   if (targetScheme) {
-    eligibilityAudit = evaluateSchemeEligibility(mergedProfile, targetScheme, allSchemes);
+    // Re-run scheme reply against resolved scheme ID if targetScheme wasn't explicit by ID initially
+    if (!targetSchemeId && targetScheme.id) {
+      const resolvedReply = parseSchemeVerifyReply(
+        userMessage,
+        targetScheme.id,
+        nextMissingBeforeTurn
+      );
+      if (resolvedReply.schemeAnswerPatch) {
+        mergedProfile.schemeSpecificAnswers = {
+          ...(mergedProfile.schemeSpecificAnswers || {}),
+          [targetScheme.id]: {
+            ...(mergedProfile.schemeSpecificAnswers?.[targetScheme.id] || {}),
+            ...resolvedReply.schemeAnswerPatch,
+          },
+        };
+      }
+    }
 
-    // If still missing rules specific to THAT scheme, ask ONLY its first missing criterion
+    eligibilityAudit = evaluateSchemeEligibilityCore(mergedProfile, targetScheme, allSchemes);
+    const deepAudit = auditSchemeDeeply(targetScheme, mergedProfile, allSchemes, language);
+    const isExplicitDeepAudit = Boolean(targetSchemeId) || auditMode === "deep_verify";
+
+    if (isExplicitDeepAudit) {
+      if (deepAudit.status === "NEEDS_VERIFICATION" && deepAudit.nextCriterion && !userTappedSkip) {
+        const nextSpec = deepAudit.nextCriterion;
+        const ackStr =
+          llmResult?.acknowledgment ||
+          (Object.keys(baseProfile).length > 0 && deepAudit.verifiedKnownSummary_hi
+            ? language === "hi"
+              ? deepAudit.verifiedKnownSummary_hi
+              : deepAudit.verifiedKnownSummary_en
+            : "");
+        const questionText =
+          redirectNoticePrefix +
+          (ackStr ? `${ackStr}\n\n` : "") +
+          (language === "hi" ? nextSpec.question_hi : nextSpec.question_en);
+        const matched = matchSchemes(mergedProfile, allSchemes);
+
+        return {
+          extracted_profile_updates: combinedUpdates,
+          merged_profile: mergedProfile,
+          next_question: questionText,
+          suggested_chips: language === "hi" ? nextSpec.chips_hi : nextSpec.chips_en,
+          expected_field: nextSpec.storageKey || nextSpec.field,
+          is_profile_complete: false,
+          needs_state_disambiguation: needsStateDisambiguation,
+          pending_fields: getPendingCoreFields(mergedProfile),
+          potential_schemes_count: matched.length,
+          matched_schemes: matched,
+          target_scheme: {
+            id: targetScheme.id,
+            scheme_code: targetScheme.scheme_code,
+            name: targetScheme.name,
+          },
+          eligibility_audit: eligibilityAudit,
+          deep_audit: deepAudit,
+          scheme_redirect: schemeRedirect,
+        };
+      }
+
+      const matched = matchSchemes(mergedProfile, allSchemes);
+      const verdictHeadline = language === "hi" ? deepAudit.headline_hi : deepAudit.headline_en;
+      const verdictDetail =
+        deepAudit.status === "BLOCKED_DISQUALIFIED" || deepAudit.status === "FIXABLE_GAP"
+          ? language === "hi"
+            ? deepAudit.gadbadSummary_hi
+            : deepAudit.gadbadSummary_en
+          : language === "hi"
+          ? eligibilityAudit.summary_hi
+          : eligibilityAudit.summary_en;
+
+      return {
+        extracted_profile_updates: combinedUpdates,
+        merged_profile: mergedProfile,
+        next_question: `${redirectNoticePrefix}${verdictHeadline}${
+          verdictDetail ? `\n\n${verdictDetail}` : ""
+        }`,
+        suggested_chips:
+          deepAudit.status === "BLOCKED_DISQUALIFIED" && deepAudit.alternativeSchemes.length > 0
+            ? deepAudit.alternativeSchemes.map((alt) =>
+                language === "hi"
+                  ? `विकल्प जांचें: ${alt.scheme.scheme_code || alt.scheme.id}`
+                  : `Verify Alternative: ${alt.scheme.scheme_code || alt.scheme.id}`
+              )
+            : language === "hi"
+            ? ["सभी उपयुक्त योजनाएं खोजें", "नई जांच शुरू करें"]
+            : ["Discover all eligible schemes", "Start Fresh"],
+        is_profile_complete: false,
+        needs_state_disambiguation: false,
+        pending_fields: getPendingCoreFields(mergedProfile),
+        potential_schemes_count: matched.length,
+        matched_schemes: matched,
+        target_scheme: {
+          id: targetScheme.id,
+          scheme_code: targetScheme.scheme_code,
+          name: targetScheme.name,
+        },
+        eligibility_audit: eligibilityAudit,
+        deep_audit: deepAudit,
+        scheme_redirect: schemeRedirect,
+      };
+    }
+
+    // Legacy implicit scheme query inside general chat
     if (
       eligibilityAudit.verdict === "needs_more_info" &&
       eligibilityAudit.missingFields.length > 0 &&
@@ -720,6 +800,7 @@ export function runIntakeStateMachine(
         merged_profile: mergedProfile,
         next_question: redirectNoticePrefix + promptSpec.question,
         suggested_chips: promptSpec.chips,
+        expected_field: nextSchemeField,
         is_profile_complete: false,
         needs_state_disambiguation: needsStateDisambiguation,
         pending_fields: getPendingCoreFields(mergedProfile),
@@ -731,11 +812,11 @@ export function runIntakeStateMachine(
           name: targetScheme.name,
         },
         eligibility_audit: eligibilityAudit,
+        deep_audit: deepAudit,
         scheme_redirect: schemeRedirect,
       };
     }
 
-    // Specific scheme verdict reached (eligible / not_eligible)
     const matched = matchSchemes(mergedProfile, allSchemes);
     return {
       extracted_profile_updates: combinedUpdates,
@@ -760,6 +841,7 @@ export function runIntakeStateMachine(
         name: targetScheme.name,
       },
       eligibility_audit: eligibilityAudit,
+      deep_audit: deepAudit,
       scheme_redirect: schemeRedirect,
     };
   }
@@ -804,13 +886,15 @@ export function runIntakeStateMachine(
     (forceComplete && Object.keys(mergedProfile).length > 0);
 
   if (canCompleteNow) {
+    const adaptiveNext = selectAdaptiveNextQuestion(mergedProfile, allSchemes, language);
+    const tieredSummary = categorizeSchemesIntoTiers(mergedProfile, allSchemes).totals;
     return {
       extracted_profile_updates: combinedUpdates,
       merged_profile: mergedProfile,
       next_question:
         language === "hi"
-          ? `बढ़िया! आपकी पूरी प्रोफ़ाइल के आधार पर ${allMatched.length} उपयुक्त सरकारी योजनाएं तैयार हैं। नीचे दी गई सूची देखें:`
-          : `All set! Based on your complete profile, here are ${allMatched.length} matched government schemes tailored to you:`,
+          ? `बढ़िया! आपकी प्रोफ़ाइल के आधार पर ${allMatched.length} उपयुक्त योजनाएं तैयार हैं (${tieredSummary.readyToVerifyCount} उच्च संभावना, ${tieredSummary.needsDeepCheckCount} अतिरिक्त जाँच योग्य)। नीचे देखें:`
+          : `All set! ${allMatched.length} schemes match your profile (${tieredSummary.readyToVerifyCount} Ready to Verify, ${tieredSummary.needsDeepCheckCount} Needs Deep Check):`,
       suggested_chips: [],
       is_profile_complete: true,
       needs_state_disambiguation: false,
@@ -819,11 +903,14 @@ export function runIntakeStateMachine(
       matched_schemes: allMatched,
       target_scheme: null,
       eligibility_audit: null,
+      adaptive_next: adaptiveNext,
+      tiered_summary: tieredSummary,
     };
   }
 
-  // Interview must continue: pick single next missing field
+  // Interview must continue: pick single next missing field (or highest IG discriminator if core filled)
   const targetField = nextMissing || "state";
+  const adaptiveNext = selectAdaptiveNextQuestion(mergedProfile, allSchemes, language);
   const nextSpec = buildPromptAndChipsForField(
     targetField,
     mergedProfile,
@@ -857,6 +944,7 @@ export function runIntakeStateMachine(
     merged_profile: mergedProfile,
     next_question: finalQuestion,
     suggested_chips: finalChips,
+    expected_field: targetField,
     is_profile_complete: false,
     needs_state_disambiguation: false,
     pending_fields: pendingFields,
@@ -864,5 +952,6 @@ export function runIntakeStateMachine(
     matched_schemes: allMatched,
     target_scheme: null,
     eligibility_audit: null,
+    adaptive_next: adaptiveNext,
   };
 }

@@ -121,6 +121,19 @@ export function SchemeDetailClient({
               {language === "hi" ? "क्या मैं पात्र हूँ?" : "Am I Eligible?"}
             </span>
           </a>
+
+          <Link
+            href={`/schemes?verify=${encodeURIComponent(scheme.id)}`}
+            prefetch={false}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 border border-indigo-700 px-3.5 py-2 rounded-full transition-colors min-h-[44px] shadow-xs"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>
+              {language === "hi"
+                ? "AI से 100% पात्रता जाँचें"
+                : "Deep-Verify in AI Sahayak"}
+            </span>
+          </Link>
         </div>
       </div>
 

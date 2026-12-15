@@ -2,30 +2,43 @@
  * Centralized Security, Privacy & Anti-Prompt-Injection Guardrails for LokSaathi.
  * Compliant with OWASP Top 10, OWASP LLM Top 10, and India DPDP Act 2023.
  */
+import domainAllowlistData from "@/data/domain-allowlist.json";
+import { isValidNcrSubRegion, isValidUserState } from "@/lib/jurisdictions";
 import type { UserProfile } from "@/lib/scheme-matcher";
 import type { DocExplanation } from "@/lib/gemini";
 
 const ALLOWED_PROFILE_KEYS: Array<keyof UserProfile> = [
   "state",
+  "ncrSubRegion",
   "age",
   "gender",
   "occupation",
   "annual_income_inr",
   "category",
+  "maritalStatus",
   "land_owned_acres",
   "is_bpl",
+  "rationCardType",
   "has_bank_account",
+  "isBankAadhaarSeeded",
   "is_disabled",
+  "disabilityPercent",
   "is_minority",
   "household_size",
+  "residencyYears",
   "is_income_tax_payer",
   "is_government_employee",
+  "hasGovtEmployeeInFamily",
   "owns_pucca_house",
+  "ownsFourWheeler",
   "has_lpg_connection",
   "is_epfo_esic_member",
   "has_other_pension",
   "is_capf_ward",
   "is_phd_scholar",
+  "educationLevel",
+  "documentsOwned",
+  "schemeSpecificAnswers",
 ];
 
 // Map common Cyrillic/Greek homoglyphs used in obfuscated prompt injections back to ASCII
@@ -65,17 +78,14 @@ const SCAM_MANIPULATION_PATTERNS: RegExp[] = [
   /(?:share|enter|send)\s+(?:your\s+)?(?:bank\s+)?otp\b/i,
 ];
 
-const TRUSTED_CIVIC_HOST_SUFFIXES = [
-  ".gov.in",
-  ".nic.in",
-  ".org.in",
-  ".ac.in",
-  ".edu.in",
-];
+const TRUSTED_CIVIC_HOST_SUFFIXES: readonly string[] = domainAllowlistData.trustedSuffixes;
 
-const TRUSTED_EXACT_CIVIC_HOSTS = new Set(["lok-saathi.vercel.app"]);
+const TRUSTED_EXACT_CIVIC_HOSTS = new Set<string>([
+  ...domainAllowlistData.trustedExactHosts,
+  ...domainAllowlistData.verifiedNonGovHosts,
+]);
 
-function isTrustedCivicUrl(rawUrl: string): boolean {
+export function isTrustedCivicUrl(rawUrl: string): boolean {
   try {
     const cleaned = rawUrl.replace(/[.,;!?)\]]+$/, "");
     const parsed = new URL(cleaned);
@@ -435,7 +445,29 @@ export function validateProfilePayload(raw: unknown): Partial<UserProfile> {
     return {};
   }
 
-  const src = raw as Record<string, unknown>;
+  const srcRaw = raw as Record<string, unknown>;
+  const src: Record<string, unknown> = { ...srcRaw };
+
+  // Support ergonomic camelCase aliases safely without leaking unknown keys
+  if (src.annual_income_inr === undefined && srcRaw.annualIncome !== undefined) {
+    src.annual_income_inr = srcRaw.annualIncome;
+  }
+  if (src.land_owned_acres === undefined && srcRaw.landHoldingAcres !== undefined) {
+    src.land_owned_acres = srcRaw.landHoldingAcres;
+  }
+  if (src.is_income_tax_payer === undefined && srcRaw.isIncomeTaxPayer !== undefined) {
+    src.is_income_tax_payer = srcRaw.isIncomeTaxPayer;
+  }
+  if (src.owns_pucca_house === undefined && srcRaw.ownsPuccaHouse !== undefined) {
+    src.owns_pucca_house = srcRaw.ownsPuccaHouse;
+  }
+  if (src.is_disabled === undefined && srcRaw.disabilityStatus !== undefined) {
+    src.is_disabled = srcRaw.disabilityStatus;
+  }
+  if (src.is_government_employee === undefined && srcRaw.hasGovtEmployeeInFamily !== undefined) {
+    src.is_government_employee = srcRaw.hasGovtEmployeeInFamily;
+  }
+
   const safe: Partial<UserProfile> = {};
 
   for (const key of ALLOWED_PROFILE_KEYS) {
@@ -445,8 +477,13 @@ export function validateProfilePayload(raw: unknown): Partial<UserProfile> {
 
     switch (key) {
       case "state":
-        if (["delhi", "haryana", "up", "punjab", "other"].includes(String(val))) {
+        if (isValidUserState(String(val))) {
           safe.state = String(val) as UserProfile["state"];
+        }
+        break;
+      case "ncrSubRegion":
+        if (isValidNcrSubRegion(String(val))) {
+          safe.ncrSubRegion = String(val) as UserProfile["ncrSubRegion"];
         }
         break;
       case "gender":
@@ -454,14 +491,50 @@ export function validateProfilePayload(raw: unknown): Partial<UserProfile> {
           safe.gender = String(val) as UserProfile["gender"];
         }
         break;
-      case "category":
-        if (["general", "obc", "sc", "st", "ews"].includes(String(val))) {
-          safe.category = String(val) as UserProfile["category"];
+      case "maritalStatus": {
+        const normM = String(val).toLowerCase().trim();
+        if (["widow", "divorced", "married", "single"].includes(normM)) {
+          safe.maritalStatus = normM as UserProfile["maritalStatus"];
+        }
+        break;
+      }
+      case "category": {
+        const normC = String(val).toLowerCase().trim();
+        if (["general", "obc", "sc", "st", "ews"].includes(normC)) {
+          safe.category = normC as UserProfile["category"];
+        }
+        break;
+      }
+      case "rationCardType": {
+        const rawRc = String(val).trim();
+        const normRc = rawRc.toLowerCase() === "none" ? "none" : rawRc.toUpperCase();
+        if (["AAY", "BPL", "PHH", "APL", "none"].includes(normRc)) {
+          safe.rationCardType = normRc as UserProfile["rationCardType"];
+        }
+        break;
+      }
+      case "educationLevel":
+        if (
+          ["below_5", "class_5_to_8", "class_9_to_12", "graduate", "postgraduate", "iti_diploma"].includes(
+            String(val)
+          )
+        ) {
+          safe.educationLevel = String(val) as UserProfile["educationLevel"];
         }
         break;
       case "age":
         if (typeof val === "number" && Number.isFinite(val) && val >= 0 && val <= 120) {
           safe.age = Math.round(val);
+        }
+        break;
+      case "residencyYears":
+        if (typeof val === "number" && Number.isFinite(val) && val >= 0 && val <= 120) {
+          safe.residencyYears = Math.round(val);
+        }
+        break;
+      case "disabilityPercent":
+        if (typeof val === "number" && Number.isFinite(val) && val >= 0 && val <= 100) {
+          safe.disabilityPercent = Math.round(val);
         }
         break;
       case "annual_income_inr":
@@ -481,10 +554,67 @@ export function validateProfilePayload(raw: unknown): Partial<UserProfile> {
         break;
       case "occupation":
         if (Array.isArray(val)) {
-          safe.occupation = val
-            .slice(0, 5)
-            .map((item) => sanitizePlainTextOutput(String(item)).toLowerCase())
-            .filter(Boolean);
+          safe.occupation = Array.from(
+            new Set(
+              val
+                .slice(0, 8)
+                .map((item) => sanitizePlainTextOutput(String(item)).toLowerCase())
+                .filter(Boolean)
+            )
+          );
+        }
+        break;
+      case "documentsOwned":
+        if (Array.isArray(val)) {
+          safe.documentsOwned = Array.from(
+            new Set(
+              val
+                .slice(0, 30)
+                .map((item) => scrubCitizenPII(sanitizePlainTextOutput(String(item))).slice(0, 100).trim())
+                .filter(Boolean)
+            )
+          );
+        }
+        break;
+      case "schemeSpecificAnswers":
+        if (val && typeof val === "object" && !Array.isArray(val)) {
+          const outAnswers: Record<string, Record<string, string | boolean | number>> = {};
+          const entries = Object.entries(val as Record<string, unknown>).slice(0, 50);
+          for (const [schemeKey, rawMap] of entries) {
+            if (
+              schemeKey === "__proto__" ||
+              schemeKey === "constructor" ||
+              schemeKey === "prototype" ||
+              !rawMap ||
+              typeof rawMap !== "object" ||
+              Array.isArray(rawMap)
+            ) {
+              continue;
+            }
+            const cleanSchemeKey = sanitizePlainTextOutput(schemeKey).slice(0, 80).trim();
+            if (!cleanSchemeKey) continue;
+            const cleanFields: Record<string, string | boolean | number> = {};
+            for (const [k, v] of Object.entries(rawMap as Record<string, unknown>).slice(0, 20)) {
+              if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+              const cleanField = sanitizePlainTextOutput(k).slice(0, 60).trim();
+              if (!cleanField) continue;
+              if (typeof v === "boolean") {
+                cleanFields[cleanField] = v;
+              } else if (typeof v === "number" && Number.isFinite(v)) {
+                cleanFields[cleanField] = v;
+              } else if (typeof v === "string") {
+                cleanFields[cleanField] = scrubCitizenPII(sanitizePlainTextOutput(v))
+                  .slice(0, 120)
+                  .trim();
+              }
+            }
+            if (Object.keys(cleanFields).length > 0) {
+              outAnswers[cleanSchemeKey] = cleanFields;
+            }
+          }
+          if (Object.keys(outAnswers).length > 0) {
+            safe.schemeSpecificAnswers = outAnswers;
+          }
         }
         break;
       default:
@@ -493,6 +623,24 @@ export function validateProfilePayload(raw: unknown): Partial<UserProfile> {
         }
         break;
     }
+  }
+
+  // Synchronize coupled civic invariants cleanly
+  if (safe.rationCardType === "AAY" || safe.rationCardType === "BPL") {
+    if (safe.is_bpl === undefined) safe.is_bpl = true;
+  } else if ((safe.rationCardType === "APL" || safe.rationCardType === "none") && safe.is_bpl === undefined) {
+    safe.is_bpl = false;
+  }
+  if (safe.isBankAadhaarSeeded === true && safe.has_bank_account === undefined) {
+    safe.has_bank_account = true;
+  }
+  if (safe.hasGovtEmployeeInFamily !== undefined && safe.is_government_employee === undefined) {
+    safe.is_government_employee = safe.hasGovtEmployeeInFamily;
+  } else if (safe.is_government_employee !== undefined && safe.hasGovtEmployeeInFamily === undefined) {
+    safe.hasGovtEmployeeInFamily = safe.is_government_employee;
+  }
+  if (typeof safe.disabilityPercent === "number" && safe.is_disabled === undefined) {
+    safe.is_disabled = safe.disabilityPercent >= 40;
   }
 
   return safe;

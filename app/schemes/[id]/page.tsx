@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AlertTriangle, ArrowRight, ArrowLeft } from "lucide-react";
 import { SchemeDetailClient } from "@/components/SchemeDetailClient";
-import { loadAllSchemes, findSchemeByIdOrCode } from "@/lib/schemes-loader";
+import { findSchemeByIdOrCode, loadSchemeDetailBundle } from "@/lib/schemes-loader";
 import { getRedirectByLegacySlug } from "@/lib/scheme-redirects";
 import { selectCandidateAlternatives } from "@/lib/eligibility-evaluator";
 
@@ -15,8 +15,7 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { id } = await params;
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://lok-saathi.vercel.app";
-  const allSchemes = loadAllSchemes();
-  const scheme = findSchemeByIdOrCode(id, allSchemes);
+  const scheme = findSchemeByIdOrCode(id);
 
   if (!scheme) {
     const redirect = getRedirectByLegacySlug(id);
@@ -82,14 +81,13 @@ export default async function SchemeDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const allSchemes = loadAllSchemes();
-  const scheme = findSchemeByIdOrCode(id, allSchemes);
+  const { scheme, candidatePool } = loadSchemeDetailBundle(id);
 
   if (!scheme) {
     const redirect = getRedirectByLegacySlug(id);
     if (redirect) {
       const replacementSchemes = redirect.replacement_codes
-        .map((code) => findSchemeByIdOrCode(code, allSchemes))
+        .map((code) => findSchemeByIdOrCode(code))
         .filter((s): s is NonNullable<typeof s> => Boolean(s));
 
       return (
@@ -164,6 +162,6 @@ export default async function SchemeDetailPage({
     notFound();
   }
 
-  const alternativeSchemes = selectCandidateAlternatives(scheme, allSchemes, 8);
+  const alternativeSchemes = selectCandidateAlternatives(scheme, candidatePool, 8);
   return <SchemeDetailClient scheme={scheme} alternativeSchemes={alternativeSchemes} />;
 }

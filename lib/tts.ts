@@ -1,3 +1,5 @@
+import { expandTtsAbbreviationsHi } from "@/lib/jurisdictions";
+
 /**
  * Web Speech Synthesis Audio Playback ("Suno") Engine.
  * Provides high-fidelity, culturally natural text-to-speech for Hindi and English.
@@ -85,10 +87,7 @@ export function sanitizeTextForSpeech(text: string, lang: "hi" | "en" = "hi"): s
     cleaned = cleaned.replace(/₹\s*([0-9,]+)/g, "$1 रुपये");
     cleaned = cleaned.replace(/Rs\.?\s*([0-9,]+)/gi, "$1 रुपये");
     cleaned = cleaned.replace(/\bPM-?\s*/g, "प्रधानमंत्री ");
-    cleaned = cleaned.replace(/\bUP\b/g, "उत्तर प्रदेश");
-    cleaned = cleaned.replace(/\bMP\b/g, "मध्य प्रदेश");
-    cleaned = cleaned.replace(/\bDL\b/g, "दिल्ली");
-    cleaned = cleaned.replace(/\bHR\b/g, "हरियाणा");
+    cleaned = expandTtsAbbreviationsHi(cleaned);
     cleaned = cleaned.replace(/\be-?KYC\b/gi, "ई-केवाईसी");
     cleaned = cleaned.replace(/\bCSC\b/g, "जन सेवा केंद्र");
   } else {

@@ -6,6 +6,11 @@
     "node": ">=22.0.0"
   },
   "scripts": {
+    "build:packs": "node scripts/build-scheme-packs.mjs",
+    "validate:schemes": "node scripts/validate-schemes.mjs",
+    "predev": "node scripts/build-scheme-packs.mjs",
+    "prebuild": "node scripts/build-scheme-packs.mjs && node scripts/validate-schemes.mjs",
+    "pretest": "node scripts/build-scheme-packs.mjs",
     "dev": "next dev",
     "build": "next build --webpack",
     "start": "next start",

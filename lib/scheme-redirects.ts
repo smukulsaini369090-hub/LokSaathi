@@ -4,6 +4,9 @@
  * across Delhi, Haryana, Uttar Pradesh, Punjab, and Central Government schemes.
  */
 
+import { getJurisdictionById } from "./jurisdictions";
+import type { SchemeJurisdiction } from "./scheme-types";
+
 export type RedirectCategory =
   | "discontinued"
   | "merged"
@@ -15,7 +18,7 @@ export interface SchemeRedirectEntry {
   id: string;
   legacy_slugs: string[];
   keywords: string[];
-  jurisdiction: "delhi" | "haryana" | "up" | "punjab" | "central";
+  jurisdiction: SchemeJurisdiction;
   status: RedirectCategory;
   old_name_en: string;
   old_name_hi: string;
@@ -602,8 +605,9 @@ export function detectSchemeRedirect(queryOrText: string): SchemeRedirectEntry |
   if (slugMatch) return slugMatch;
 
   // Disambiguate active "Haryana Ladli Social Security Allowance" before checking Delhi Ladli (2008)
+  const haryanaKeywords = getJurisdictionById("haryana")?.keywords?.slice(0, 2) ?? ["haryana", "हरियाणा"];
   if (
-    (normalized.includes("haryana") || normalized.includes("हरियाणा")) &&
+    haryanaKeywords.some((kw) => normalized.includes(kw.toLowerCase())) &&
     (normalized.includes("social security") || normalized.includes("bhatta") || normalized.includes("भत्ता"))
   ) {
     return null;

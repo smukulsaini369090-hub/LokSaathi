@@ -3,6 +3,7 @@
  * Versioned localStorage schema with SSR safety, corrupt-JSON recovery,
  * passive capability detection, and explicit user-initiated permission prompts.
  */
+import { isValidSchemeJurisdiction, isValidUserState } from "@/lib/jurisdictions";
 import { clearAllSchemes, deleteOfflineDatabase } from "@/lib/offline";
 import { clearStoredUserProfile } from "@/lib/storage";
 import { clearStoredApiKey } from "@/lib/client-api-key";
@@ -21,6 +22,7 @@ export interface LokSaathiPreferences {
   legal_acknowledged: boolean;
   legal_acknowledged_at: string | null;
   updated_at: string;
+  preferred_jurisdiction?: string;
 }
 
 const VALID_CHOICES = new Set<PermissionChoice>([
@@ -49,6 +51,13 @@ function sanitizeChoice(val: unknown): PermissionChoice {
     : "unset";
 }
 
+function sanitizeJurisdictionChoice(val: unknown): string | undefined {
+  if (typeof val !== "string") return undefined;
+  const trimmed = val.trim().toLowerCase();
+  if (!trimmed) return undefined;
+  return isValidUserState(trimmed) || isValidSchemeJurisdiction(trimmed) ? trimmed : undefined;
+}
+
 export function getStoredPreferences(): LokSaathiPreferences {
   const defaults = getDefaultPreferences();
   if (typeof window === "undefined") return defaults;
@@ -61,6 +70,7 @@ export function getStoredPreferences(): LokSaathiPreferences {
       return defaults;
     }
 
+    const prefJurisdiction = sanitizeJurisdictionChoice(parsed.preferred_jurisdiction);
     return {
       version: 1,
       mic: sanitizeChoice(parsed.mic),
@@ -70,6 +80,7 @@ export function getStoredPreferences(): LokSaathiPreferences {
       legal_acknowledged_at:
         typeof parsed.legal_acknowledged_at === "string" ? parsed.legal_acknowledged_at : null,
       updated_at: typeof parsed.updated_at === "string" ? parsed.updated_at : "",
+      ...(prefJurisdiction ? { preferred_jurisdiction: prefJurisdiction } : {}),
     };
   } catch {
     return defaults;
@@ -87,6 +98,11 @@ export function savePreferenceUpdate(
       ? Boolean(partial.legal_acknowledged)
       : current.legal_acknowledged;
 
+  const nextJurisdiction =
+    partial.preferred_jurisdiction !== undefined
+      ? sanitizeJurisdictionChoice(partial.preferred_jurisdiction)
+      : current.preferred_jurisdiction;
+
   const updated: LokSaathiPreferences = {
     version: 1,
     mic: partial.mic !== undefined ? sanitizeChoice(partial.mic) : current.mic,
@@ -101,6 +117,7 @@ export function savePreferenceUpdate(
         ? null
         : current.legal_acknowledged_at,
     updated_at: nowIso,
+    ...(nextJurisdiction ? { preferred_jurisdiction: nextJurisdiction } : {}),
   };
 
   if (typeof window !== "undefined") {

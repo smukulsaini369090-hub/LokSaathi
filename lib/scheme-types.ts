@@ -1,4 +1,5 @@
-export type SchemeJurisdiction = "delhi" | "haryana" | "up" | "punjab" | "central";
+export type KnownSchemeJurisdiction = "delhi" | "haryana" | "up" | "punjab" | "central";
+export type SchemeJurisdiction = KnownSchemeJurisdiction | (string & {});
 
 export type SchemeCategory =
   | "Education"
@@ -104,6 +105,10 @@ export interface Scheme {
     hi: string;
     en: string;
   };
-  state?: "delhi" | "haryana" | "up" | "punjab"; // absent = central/all-India
+  state?: "delhi" | "haryana" | "up" | "punjab" | (string & {}); // absent = central/all-India
+  localized_docs?: {
+    hi: string[];
+    en: string[];
+  };
   anti_dalal?: AntiDalalRules;
 }

@@ -1,0 +1,321 @@
+{
+  "version": 1,
+  "jurisdictions": [
+    {
+      "id": "delhi",
+      "kind": "state",
+      "codePrefix": "DL",
+      "folderName": "delhi",
+      "intakeMatchOrder": 4,
+      "intakeChipOrder": 1,
+      "display": {
+        "hi": "दिल्ली (NCT)",
+        "en": "Delhi (NCT)"
+      },
+      "chip": {
+        "hi": "🏛️ दिल्ली (NCT)",
+        "en": "🏛️ Delhi (NCT)"
+      },
+      "promptChipSample": {
+        "hi": "दिल्ली (Delhi)",
+        "en": "Delhi (NCR)"
+      },
+      "keywords": [
+        "delhi",
+        "दिल्ली"
+      ],
+      "wholeWordTokens": [
+        "nct",
+        "dl"
+      ],
+      "ttsAbbreviationHi": {
+        "token": "DL",
+        "expansion": "दिल्ली"
+      },
+      "antiDalal": {
+        "centerName": {
+          "hi": "नागरिक सुविधा केंद्र (CFC / e-District)",
+          "en": "Citizen Facilitation Centre (Delhi e-District)"
+        },
+        "mapsQuery": "Citizen Facilitation Centre eDistrict Delhi near me",
+        "helpline": "1076",
+        "timeline": {
+          "hi": "7 से 15 कार्य दिवस (दिल्ली नागरिक घोषणा पत्र)",
+          "en": "7 to 15 working days (Citizen Charter)"
+        },
+        "cscFeeNote": {
+          "hi": "अधिकतम ₹50 (अथवा 1076 पर कॉल कर घर बैठे निःशुल्क/न्यूनतम शुल्क सेवा)",
+          "en": "Max ₹50 (or dial 1076 for doorstep delivery)"
+        }
+      }
+    },
+    {
+      "id": "haryana",
+      "kind": "state",
+      "codePrefix": "HR",
+      "folderName": "haryana",
+      "intakeMatchOrder": 1,
+      "intakeChipOrder": 4,
+      "display": {
+        "hi": "हरियाणा",
+        "en": "Haryana"
+      },
+      "chip": {
+        "hi": "🌾 हरियाणा (HR)",
+        "en": "🌾 Haryana (HR)"
+      },
+      "promptChipSample": {
+        "hi": "हरियाणा (Haryana)",
+        "en": "Haryana (HR)"
+      },
+      "keywords": [
+        "haryana",
+        "हरियाणा",
+        "gurugram",
+        "gurgaon",
+        "गुरुग्राम",
+        "faridabad",
+        "फरीदाबाद",
+        "sonipat",
+        "rohtak"
+      ],
+      "wholeWordTokens": [
+        "hr"
+      ],
+      "ttsAbbreviationHi": {
+        "token": "HR",
+        "expansion": "हरियाणा"
+      },
+      "antiDalal": {
+        "centerName": {
+          "hi": "अंत्योदय सरल केंद्र (Saral Kendra)",
+          "en": "Antyodaya Saral Kendra (Haryana)"
+        },
+        "mapsQuery": "Saral Kendra Antyodaya near me",
+        "helpline": "1800-180-2087",
+        "timeline": {
+          "hi": "7 से 21 कार्य दिवस (राइट टू सर्विस आयोग अनुसार)",
+          "en": "7 to 21 working days (Right to Service Commission)"
+        },
+        "cscFeeNote": {
+          "hi": "अधिकतम ₹30–₹50 (सरल केंद्र आधिकारिक शुल्क)",
+          "en": "Max ₹30–₹50 (authorized Saral Kendra service fee)"
+        }
+      }
+    },
+    {
+      "id": "up",
+      "kind": "state",
+      "codePrefix": "UP",
+      "folderName": "up",
+      "intakeMatchOrder": 2,
+      "intakeChipOrder": 2,
+      "display": {
+        "hi": "उत्तर प्रदेश",
+        "en": "Uttar Pradesh"
+      },
+      "chip": {
+        "hi": "🏛️ उत्तर प्रदेश (UP)",
+        "en": "🏛️ Uttar Pradesh (UP)"
+      },
+      "promptChipSample": {
+        "hi": "उत्तर प्रदेश (UP)",
+        "en": "Uttar Pradesh (UP)"
+      },
+      "keywords": [
+        "uttar pradesh",
+        "उत्तर प्रदेश",
+        "यूपी",
+        "noida",
+        "नोएडा",
+        "ghaziabad",
+        "गाजियाबाद",
+        "गाज़ियाबाद",
+        "lucknow",
+        "लखनऊ"
+      ],
+      "wholeWordTokens": [
+        "up"
+      ],
+      "ttsAbbreviationHi": {
+        "token": "UP",
+        "expansion": "उत्तर प्रदेश"
+      },
+      "antiDalal": {
+        "centerName": {
+          "hi": "जन सेवा केंद्र (Jan Seva Kendra / CSC)",
+          "en": "Jan Seva Kendra / CSC (UP)"
+        },
+        "mapsQuery": "Jan Seva Kendra CSC near me",
+        "helpline": "1076",
+        "timeline": {
+          "hi": "15 से 30 कार्य दिवस (ई-डिस्ट्रिक्ट सिटीजन चार्टर)",
+          "en": "15 to 30 working days (e-District Citizen Charter)"
+        },
+        "cscFeeNote": {
+          "hi": "अधिकतम ₹30 (अधिकृत सरकारी सेवा शुल्क)",
+          "en": "Max ₹30 (official authorized service charge)"
+        }
+      }
+    },
+    {
+      "id": "punjab",
+      "kind": "state",
+      "codePrefix": "PB",
+      "folderName": "punjab",
+      "intakeMatchOrder": 3,
+      "intakeChipOrder": 3,
+      "display": {
+        "hi": "पंजाब",
+        "en": "Punjab"
+      },
+      "chip": {
+        "hi": "🌾 पंजाब (PB)",
+        "en": "🌾 Punjab (PB)"
+      },
+      "promptChipSample": {
+        "hi": "पंजाब (Punjab)",
+        "en": "Punjab (PB)"
+      },
+      "keywords": [
+        "punjab",
+        "पंजाब",
+        "ludhiana",
+        "amritsar",
+        "sangrur"
+      ],
+      "wholeWordTokens": [
+        "pb"
+      ],
+      "ttsAbbreviationHi": null,
+      "antiDalal": {
+        "centerName": {
+          "hi": "ਸੇਵਾ ਕੇਂਦਰ (Sewa Kendra)",
+          "en": "Punjab Sewa Kendra"
+        },
+        "mapsQuery": "Sewa Kendra near me",
+        "helpline": "1100",
+        "timeline": {
+          "hi": "15 से 30 कार्य दिवस (RTS कानून अनुसार)",
+          "en": "15 to 30 working days (Under RTS Act)"
+        },
+        "cscFeeNote": {
+          "hi": "अधिकतम ₹30–₹50 (केवल यदि सेवा केंद्र ऑपरेटर से फॉर्म भरवाएं)",
+          "en": "Max ₹30–₹50 (standard operator facilitation fee if applying at Sewa Kendra)"
+        }
+      }
+    },
+    {
+      "id": "central",
+      "kind": "central",
+      "codePrefix": "IN",
+      "folderName": "central",
+      "display": {
+        "hi": "केंद्र सरकार",
+        "en": "Central Government"
+      },
+      "antiDalal": {
+        "centerName": {
+          "hi": "सीएससी जन सेवा केंद्र (CSC Common Service Centre)",
+          "en": "CSC Common Service Centre"
+        },
+        "mapsQuery": "CSC Common Service Centre near me",
+        "helpline": "14599",
+        "timeline": {
+          "hi": "15 से 30 कार्य दिवस (मानक सरकारी समय-सीमा)",
+          "en": "15 to 30 working days (Standard Govt Window)"
+        },
+        "cscFeeNote": {
+          "hi": "अधिकतम ₹30–₹50 (सामान्य सीएससी ऑपरेटर सेवा शुल्क)",
+          "en": "Max ₹30–₹50 (nominal CSC operator assistance fee)"
+        }
+      }
+    }
+  ],
+  "promptSampleChipOrderHi": ["up", "punjab", "delhi", "haryana"],
+  "promptSampleChipOrderEn": ["punjab", "up", "delhi", "haryana"],
+  "otherFallback": {
+    "id": "other",
+    "display": {
+      "hi": "अन्य राज्य / केंद्र",
+      "en": "Other State / Central"
+    },
+    "chip": {
+      "hi": "🇮🇳 अन्य राज्य",
+      "en": "🇮🇳 Other State"
+    },
+    "keywords": [
+      "अन्य राज्य",
+      "other state",
+      "bihar",
+      "rajasthan",
+      "मध्य प्रदेश",
+      "महाराष्ट्र"
+    ],
+    "wholeWordTokens": []
+  },
+  "ncrAmbiguousTriggers": [
+    "ncr",
+    "एनसीआर",
+    "delhi ncr",
+    "दिल्ली ncr",
+    "दिल्ली (ncr)"
+  ],
+  "ncrSubRegions": [
+    {
+      "id": "delhi_nct",
+      "state": "delhi",
+      "chip": {
+        "hi": "🏛️ दिल्ली (NCT)",
+        "en": "🏛️ Delhi (NCT)"
+      },
+      "concreteTokens": [],
+      "concreteWholeWords": ["nct"]
+    },
+    {
+      "id": "haryana_ncr",
+      "state": "haryana",
+      "chip": {
+        "hi": "🌾 हरियाणा NCR (गुरुग्राम/फरीदाबाद)",
+        "en": "🌾 Haryana NCR (Gurugram/Faridabad)"
+      },
+      "concreteTokens": [
+        "haryana",
+        "हरियाणा",
+        "gurgaon",
+        "gurugram",
+        "गुरुग्राम",
+        "faridabad",
+        "फरीदाबाद",
+        "sonipat",
+        "सोनीपत"
+      ],
+      "concreteWholeWords": []
+    },
+    {
+      "id": "up_ncr",
+      "state": "up",
+      "chip": {
+        "hi": "🏛️ यूपी NCR (नोएडा/गाजियाबाद)",
+        "en": "🏛️ UP NCR (Noida/Ghaziabad)"
+      },
+      "concreteTokens": [
+        "uttar pradesh",
+        "उत्तर प्रदेश",
+        "यूपी",
+        "noida",
+        "नोएडा",
+        "ghaziabad",
+        "गाजियाबाद",
+        "गाज़ियाबाद"
+      ],
+      "concreteWholeWords": ["up"]
+    }
+  ],
+  "extraTtsAbbreviationsHi": [
+    {
+      "token": "MP",
+      "expansion": "मध्य प्रदेश"
+    }
+  ]
+}

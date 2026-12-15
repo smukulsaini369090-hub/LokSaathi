@@ -2,7 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { checkByokRateLimit } from "@/lib/byok-rate-limit";
 import { extractUserProfile, extractUserProfileFromAudio } from "@/lib/gemini";
-import { loadAllSchemes } from "@/lib/schemes-loader";
+import { detectStateFromText } from "@/lib/jurisdictions";
+import {
+  findSchemeByIdOrCode,
+  loadAllSchemes,
+  loadSchemeDetailBundle,
+  loadSchemesForCitizenState,
+} from "@/lib/schemes-loader";
 import { runIntakeStateMachine } from "@/lib/intake-state-machine";
 import { isValidByokGeminiKeyFormat } from "@/lib/ai-providers";
 import {
@@ -108,6 +114,11 @@ export async function POST(request: NextRequest) {
     typeof body?.target_scheme_id === "string"
       ? sanitizeUntrustedInput(body.target_scheme_id.slice(0, 200), 100)
       : undefined;
+  const expectedField =
+    typeof body?.expected_field === "string"
+      ? sanitizeUntrustedInput(body.expected_field.slice(0, 80), 80)
+      : undefined;
+  const auditMode = body?.audit_mode === "deep_verify" ? "deep_verify" : "general";
   const forceComplete = Boolean(body?.force_complete);
 
   if (!transcript && !audioBase64) {
@@ -121,7 +132,26 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const allSchemes = loadAllSchemes();
+  const mentionedState = detectStateFromText(transcript);
+  let allSchemes: ReturnType<typeof loadAllSchemes>;
+  if (targetSchemeId && auditMode === "deep_verify") {
+    allSchemes = loadSchemeDetailBundle(targetSchemeId).candidatePool;
+    if (allSchemes.length === 0) {
+      allSchemes = loadSchemesForCitizenState(mentionedState || userProfile.state);
+    }
+  } else if (mentionedState && mentionedState !== userProfile.state) {
+    allSchemes = loadSchemesForCitizenState(mentionedState);
+  } else if (userProfile.state) {
+    const quickTarget =
+      targetSchemeId ? findSchemeByIdOrCode(targetSchemeId) : null;
+    const basePool = loadSchemesForCitizenState(userProfile.state);
+    allSchemes =
+      quickTarget && !basePool.some((s) => s.id === quickTarget.id)
+        ? [...basePool, quickTarget]
+        : basePool;
+  } else {
+    allSchemes = loadAllSchemes();
+  }
 
   const buildSecurityRefusal = (
     reason: "prompt_injection" | "scam_manipulation",
@@ -252,6 +282,8 @@ export async function POST(request: NextRequest) {
         }
       : sanitizedLlmResult,
     targetSchemeId,
+    expectedField,
+    auditMode,
     forceComplete,
     allSchemes,
     language,
@@ -274,10 +306,14 @@ export async function POST(request: NextRequest) {
     potential_schemes_count: stateOutput.potential_schemes_count,
     next_question: safeNextQuestion,
     suggested_chips: safeSuggestedChips,
+    expected_field: stateOutput.expected_field || null,
     is_profile_complete: stateOutput.is_profile_complete,
     matched_schemes: stateOutput.is_profile_complete ? stateOutput.matched_schemes : [],
     target_scheme: stateOutput.target_scheme,
     scheme_redirect: stateOutput.scheme_redirect || null,
     eligibility_audit: stateOutput.eligibility_audit,
+    deep_audit: stateOutput.deep_audit || null,
+    adaptive_next: stateOutput.adaptive_next || null,
+    tiered_summary: stateOutput.tiered_summary || null,
   });
 }

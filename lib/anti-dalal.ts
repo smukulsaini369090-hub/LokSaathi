@@ -1,3 +1,4 @@
+import { getAntiDalalDefaults } from "./jurisdictions";
 import type { Scheme, AntiDalalRules } from "./scheme-types";
 
 export interface ResolvedAntiDalalInfo {
@@ -14,107 +15,8 @@ export interface ResolvedAntiDalalInfo {
   whatsappShareText: string;
 }
 
-interface StateAntiDalalDefaults {
-  centerName: { hi: string; en: string };
-  mapsQuery: string;
-  helpline: string;
-  timeline: { hi: string; en: string };
-  cscFeeNote: { hi: string; en: string };
-}
-
-const STATE_DEFAULTS: Record<string, StateAntiDalalDefaults> = {
-  punjab: {
-    centerName: {
-      hi: "ਸੇਵਾ ਕੇਂਦਰ (Sewa Kendra)",
-      en: "Punjab Sewa Kendra",
-    },
-    mapsQuery: "Sewa Kendra near me",
-    helpline: "1100", // Punjab CM Helpline & Right to Service
-    timeline: {
-      hi: "15 से 30 कार्य दिवस (RTS कानून अनुसार)",
-      en: "15 to 30 working days (Under RTS Act)",
-    },
-    cscFeeNote: {
-      hi: "अधिकतम ₹30–₹50 (केवल यदि सेवा केंद्र ऑपरेटर से फॉर्म भरवाएं)",
-      en: "Max ₹30–₹50 (standard operator facilitation fee if applying at Sewa Kendra)",
-    },
-  },
-  up: {
-    centerName: {
-      hi: "जन सेवा केंद्र (Jan Seva Kendra / CSC)",
-      en: "Jan Seva Kendra / CSC (UP)",
-    },
-    mapsQuery: "Jan Seva Kendra CSC near me",
-    helpline: "1076", // UP CM Helpline
-    timeline: {
-      hi: "15 से 30 कार्य दिवस (ई-डिस्ट्रिक्ट सिटीजन चार्टर)",
-      en: "15 to 30 working days (e-District Citizen Charter)",
-    },
-    cscFeeNote: {
-      hi: "अधिकतम ₹30 (अधिकृत सरकारी सेवा शुल्क)",
-      en: "Max ₹30 (official authorized service charge)",
-    },
-  },
-  haryana: {
-    centerName: {
-      hi: "अंत्योदय सरल केंद्र (Saral Kendra)",
-      en: "Antyodaya Saral Kendra (Haryana)",
-    },
-    mapsQuery: "Saral Kendra Antyodaya near me",
-    helpline: "1800-180-2087", // Saral Toll-Free
-    timeline: {
-      hi: "7 से 21 कार्य दिवस (राइट टू सर्विस आयोग अनुसार)",
-      en: "7 to 21 working days (Right to Service Commission)",
-    },
-    cscFeeNote: {
-      hi: "अधिकतम ₹30–₹50 (सरल केंद्र आधिकारिक शुल्क)",
-      en: "Max ₹30–₹50 (authorized Saral Kendra service fee)",
-    },
-  },
-  delhi: {
-    centerName: {
-      hi: "नागरिक सुविधा केंद्र (CFC / e-District)",
-      en: "Citizen Facilitation Centre (Delhi e-District)",
-    },
-    mapsQuery: "Citizen Facilitation Centre eDistrict Delhi near me",
-    helpline: "1076", // Delhi Doorstep Delivery / Helpline
-    timeline: {
-      hi: "7 से 15 कार्य दिवस (दिल्ली नागरिक घोषणा पत्र)",
-      en: "7 to 15 working days (Citizen Charter)",
-    },
-    cscFeeNote: {
-      hi: "अधिकतम ₹50 (अथवा 1076 पर कॉल कर घर बैठे निःशुल्क/न्यूनतम शुल्क सेवा)",
-      en: "Max ₹50 (or dial 1076 for doorstep delivery)",
-    },
-  },
-  central: {
-    centerName: {
-      hi: "सीएससी जन सेवा केंद्र (CSC Common Service Centre)",
-      en: "CSC Common Service Centre",
-    },
-    mapsQuery: "CSC Common Service Centre near me",
-    helpline: "14599", // National CSC Helpline
-    timeline: {
-      hi: "15 से 30 कार्य दिवस (मानक सरकारी समय-सीमा)",
-      en: "15 to 30 working days (Standard Govt Window)",
-    },
-    cscFeeNote: {
-      hi: "अधिकतम ₹30–₹50 (सामान्य सीएससी ऑपरेटर सेवा शुल्क)",
-      en: "Max ₹30–₹50 (nominal CSC operator assistance fee)",
-    },
-  },
-};
-
-/**
- * Generates an instant, zero-cost Google Maps search URL for the citizen's nearest
- * government service center (Sewa Kendra, Jan Seva Kendra, Saral Kendra, CSC).
- */
 export function getNearbyCenterMapsUrl(state?: string, customQuery?: string): string {
-  const query =
-    customQuery ||
-    (state && STATE_DEFAULTS[state.toLowerCase()]
-      ? STATE_DEFAULTS[state.toLowerCase()].mapsQuery
-      : STATE_DEFAULTS.central.mapsQuery);
+  const query = customQuery || getAntiDalalDefaults(state).mapsQuery;
 
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
@@ -145,8 +47,7 @@ export function resolveAntiDalalInfo(
   scheme: Scheme,
   language: "hi" | "en" = "hi"
 ): ResolvedAntiDalalInfo {
-  const stateKey = scheme.state ? scheme.state.toLowerCase() : "central";
-  const defaults = STATE_DEFAULTS[stateKey] || STATE_DEFAULTS.central;
+  const defaults = getAntiDalalDefaults(scheme.state);
   const custom: AntiDalalRules = scheme.anti_dalal || {};
 
   // 1. Official Application Fee

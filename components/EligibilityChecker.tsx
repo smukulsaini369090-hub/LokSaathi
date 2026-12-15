@@ -501,6 +501,138 @@ export function EligibilityChecker({
                 ))}
               </div>
             </div>
+
+            {/* Deep Civic & Exclusion Checks (Live Synced with AI Sahayak) */}
+            <div className="sm:col-span-2 pt-2 border-t border-slate-200/80 space-y-3">
+              <p className="text-xs font-bold text-slate-800">
+                {language === "hi"
+                  ? "7. अतिरिक्त सरकारी नियम और कागज़ात (Deep Exclusion Checks)"
+                  : "7. Deep Exclusions & Civic Prerequisites"}
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Taxpayer */}
+                <div>
+                  <p className="text-[11px] font-bold text-slate-700 mb-1">
+                    {language === "hi" ? "क्या आयकर (Income Tax) भरते हैं?" : "Do you pay Income Tax?"}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleFieldChange("is_income_tax_payer", false)}
+                      className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                        profile.is_income_tax_payer === false
+                          ? "bg-blue-600 text-white shadow-xs"
+                          : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      {language === "hi" ? "आयकर दाता: नहीं" : "Taxpayer: No"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleFieldChange("is_income_tax_payer", true)}
+                      className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                        profile.is_income_tax_payer === true
+                          ? "bg-blue-600 text-white shadow-xs"
+                          : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      {language === "hi" ? "आयकर दाता: हाँ" : "Taxpayer: Yes"}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Govt Employee */}
+                <div>
+                  <p className="text-[11px] font-bold text-slate-700 mb-1">
+                    {language === "hi" ? "परिवार में सरकारी नौकरी?" : "Govt Employee in Family?"}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleFieldChange("is_government_employee", false);
+                      }}
+                      className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                        profile.is_government_employee === false ||
+                        profile.hasGovtEmployeeInFamily === false
+                          ? "bg-blue-600 text-white shadow-xs"
+                          : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      {language === "hi" ? "सरकारी नौकरी: नहीं" : "Govt Job: No"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleFieldChange("is_government_employee", true);
+                      }}
+                      className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                        profile.is_government_employee === true ||
+                        profile.hasGovtEmployeeInFamily === true
+                          ? "bg-blue-600 text-white shadow-xs"
+                          : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      {language === "hi" ? "सरकारी नौकरी: हाँ" : "Govt Job: Yes"}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Bank Aadhaar DBT Seeding */}
+                <div>
+                  <p className="text-[11px] font-bold text-slate-700 mb-1">
+                    {language === "hi" ? "बैंक खाता आधार से लिंक (DBT)?" : "Bank Account Aadhaar-Seeded (DBT)?"}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleFieldChange("isBankAadhaarSeeded", true)}
+                      className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                        profile.isBankAadhaarSeeded === true
+                          ? "bg-blue-600 text-white shadow-xs"
+                          : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      {language === "hi" ? "DBT लिंक: हाँ" : "DBT Linked: Yes"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleFieldChange("isBankAadhaarSeeded", false)}
+                      className={`min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                        profile.isBankAadhaarSeeded === false
+                          ? "bg-blue-600 text-white shadow-xs"
+                          : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
+                      }`}
+                    >
+                      {language === "hi" ? "DBT लिंक: नहीं" : "DBT Linked: No"}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Residency Years & Ration Card */}
+                <div>
+                  <label htmlFor="elig-residency-input" className="block text-[11px] font-bold text-slate-700 mb-1">
+                    {language === "hi" ? "इस राज्य में कितने साल से निवास?" : "Years Living in State"}
+                  </label>
+                  <input
+                    id="elig-residency-input"
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={profile.residencyYears ?? ""}
+                    onChange={(e) =>
+                      handleFieldChange(
+                        "residencyYears",
+                        e.target.value ? parseInt(e.target.value, 10) : undefined
+                      )
+                    }
+                    placeholder="e.g. 5"
+                    className="w-full sm:w-28 min-h-[44px] px-3 py-2 bg-white border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="pt-2 flex justify-end">

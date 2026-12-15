@@ -2,8 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { matchSchemes } from "@/lib/scheme-matcher";
 import { evaluateSchemeEligibility, detectTargetScheme } from "@/lib/eligibility-evaluator";
-import { loadAllSchemes, findSchemeByIdOrCode } from "@/lib/schemes-loader";
+import {
+  loadAllSchemes,
+  loadSchemeDetailBundle,
+  loadSchemesForCitizenState,
+} from "@/lib/schemes-loader";
 import { detectSchemeRedirect } from "@/lib/scheme-redirects";
+import { auditSchemeDeeply } from "@/lib/scheme-verifier";
+import { categorizeSchemesIntoTiers } from "@/lib/adaptive-questioner";
 import {
   validateProfilePayload,
   sanitizeUntrustedInput,
@@ -74,8 +80,8 @@ export async function POST(request: NextRequest) {
   const queryText = rawQuery ? sanitizeUntrustedInput(rawQuery, 1000) : undefined;
   const queryBlocked = rawQuery ? detectPromptInjectionAttack(rawQuery).blocked : false;
 
-  const allSchemes = loadAllSchemes();
-  const matched_schemes = matchSchemes(userProfile, allSchemes);
+  const candidatePool = loadSchemesForCitizenState(userProfile.state);
+  const matched_schemes = matchSchemes(userProfile, candidatePool);
 
   const schemeRedirect =
     queryText && !queryBlocked
@@ -85,16 +91,31 @@ export async function POST(request: NextRequest) {
       : null;
 
   let targetScheme: Scheme | null = null;
+  let targetPool: Scheme[] = candidatePool;
   if (targetSchemeId) {
-    targetScheme = findSchemeByIdOrCode(targetSchemeId, allSchemes) || null;
+    const bundle = loadSchemeDetailBundle(targetSchemeId);
+    targetScheme = bundle.scheme;
+    if (bundle.candidatePool.length > 0) {
+      targetPool = bundle.candidatePool;
+    }
   } else if (queryText && !queryBlocked) {
-    targetScheme = detectTargetScheme(queryText, allSchemes);
+    targetScheme = detectTargetScheme(queryText, candidatePool);
+    if (!targetScheme) {
+      const fullCatalog = loadAllSchemes();
+      targetScheme = detectTargetScheme(queryText, fullCatalog);
+      if (targetScheme) {
+        targetPool = loadSchemeDetailBundle(targetScheme.id).candidatePool;
+      }
+    }
   }
 
   let eligibilityAudit = null;
+  let deepAudit = null;
   if (targetScheme) {
-    eligibilityAudit = evaluateSchemeEligibility(userProfile, targetScheme, allSchemes);
+    eligibilityAudit = evaluateSchemeEligibility(userProfile, targetScheme, targetPool);
+    deepAudit = auditSchemeDeeply(targetScheme, userProfile, targetPool, language);
   }
+  const tieredSummary = categorizeSchemesIntoTiers(userProfile, candidatePool).totals;
 
   // Extract unique missing fields across matched schemes (or target scheme if targeted)
   const missingFieldsSet = new Set<string>();
@@ -120,5 +141,7 @@ export async function POST(request: NextRequest) {
       : null,
     scheme_redirect: schemeRedirect,
     eligibility_audit: eligibilityAudit,
+    deep_audit: deepAudit,
+    tiered_summary: tieredSummary,
   });
 }

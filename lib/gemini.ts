@@ -14,6 +14,7 @@ import {
   transcribeAudioViaZeroCard,
 } from "@/lib/ai-providers";
 import { extractRuleBasedProfile as ruleBasedExtractor } from "@/lib/intake-state-machine";
+import { interpolateSchemeSystemPrompt } from "@/lib/jurisdictions";
 import type { SchemeMatch, UserProfile } from "@/lib/scheme-matcher";
 import {
   redactSecrets,
@@ -291,7 +292,7 @@ function loadPrompt(filename: string): string {
   try {
     const path = join(process.cwd(), "data/prompts", filename);
     if (existsSync(path)) {
-      return readFileSync(path, "utf-8");
+      return interpolateSchemeSystemPrompt(readFileSync(path, "utf-8"));
     }
   } catch {
     console.warn(`Could not load prompt file ${filename}, using default.`);

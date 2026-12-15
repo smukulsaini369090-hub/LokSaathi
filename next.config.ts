@@ -30,8 +30,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   turbopack: {},
   outputFileTracingIncludes: {
-    "/api/**/*": ["./data/**/*"],
-    "/schemes/[id]": ["./data/**/*"],
+    "/api/**/*": ["./data/packs/**/*", "./data/prompts/**/*", "./data/*.json"],
+    "/schemes/[id]": ["./data/packs/**/*", "./data/*.json"],
+    "/schemes/[id]/opengraph-image": ["./data/packs/**/*", "./data/*.json"],
+    "/sitemap.xml": ["./data/packs/server-index.json", "./data/*.json"],
   },
   async headers() {
     return [
@@ -65,6 +67,24 @@ const nextConfig: NextConfig = {
           {
             key: "Cache-Control",
             value: "public, max-age=86400",
+          },
+        ],
+      },
+      {
+        source: "/packs/manifest.json",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=0, must-revalidate",
+          },
+        ],
+      },
+      {
+        source: "/packs/:file(.*\\.[a-f0-9]{8}\\.json)",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
           },
         ],
       },

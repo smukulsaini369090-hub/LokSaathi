@@ -1,5 +1,5 @@
 import { ImageResponse } from "next/og";
-import { loadAllSchemes, findSchemeByIdOrCode } from "@/lib/schemes-loader";
+import { findSchemeByIdOrCode } from "@/lib/schemes-loader";
 import { getRedirectByLegacySlug } from "@/lib/scheme-redirects";
 
 export const alt = "LokSaathi Verified Government Scheme Card";
@@ -26,8 +26,7 @@ export default async function Image({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const allSchemes = loadAllSchemes();
-  const scheme = findSchemeByIdOrCode(id, allSchemes);
+  const scheme = findSchemeByIdOrCode(id);
   const redirect = !scheme ? getRedirectByLegacySlug(id) : null;
 
   const badgeText = scheme
