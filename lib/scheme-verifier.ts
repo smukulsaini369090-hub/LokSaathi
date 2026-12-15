@@ -21,7 +21,28 @@ import {
   type RationCardType,
 } from "@/lib/scheme-matcher";
 import { detectSchemeRedirect, type SchemeRedirectEntry } from "@/lib/scheme-redirects";
+import { stripVerificationTags } from "@/lib/eligibility-core";
 import type { CitizenProfile } from "@/lib/citizen-profile-shared";
+
+function translateDocLabelLightweight(doc: string, language: "hi" | "en"): string {
+  const clean = (doc || "").trim();
+  if (!clean) return "";
+  if (language === "en") return clean;
+  const lower = clean.toLowerCase();
+  if (/[^\x00-\x7F]/.test(clean) && !lower.includes("aadhaar")) return clean;
+  if (lower.includes("aadhaar") || lower.includes("aadhar")) return "आधार कार्ड";
+  if (lower.includes("domicile") || lower.includes("residence")) return "निवास प्रमाण पत्र";
+  if (lower.includes("income")) return "आय प्रमाण पत्र";
+  if (lower.includes("caste") || /\bsc\b|\bst\b|\bobc\b/.test(lower)) return "जाति प्रमाण पत्र";
+  if (lower.includes("bank") || lower.includes("passbook")) return "बैंक पासबुक (आधार लिंक / DBT)";
+  if (lower.includes("ration")) return "राशन कार्ड";
+  if (lower.includes("udid") || lower.includes("disability")) return "यूडीआईडी / दिव्यांगता प्रमाण पत्र";
+  if (lower.includes("pan card") || lower === "pan") return "पैन कार्ड";
+  if (lower.includes("photo")) return "पासपोर्ट साइज फोटो";
+  if (lower.includes("birth")) return "जन्म प्रमाण पत्र";
+  if (lower.includes("death")) return "मृत्यु प्रमाण पत्र";
+  return clean;
+}
 
 export type DeepAuditStatus =
   | "VERIFIED_ELIGIBLE"
@@ -698,7 +719,7 @@ export function extractDeepVerifiableCriteria(scheme: Scheme): DeepCriterionSpec
     });
   }
 
-  if (/overlapping\s+(?:scholarship|benefit)/i.test(prose)) {
+  if (/overlapping\s+scholarship/i.test(prose)) {
     pushSpec({
       id: "cond:no_overlapping_benefit",
       kind: "scheme_condition",
@@ -706,14 +727,31 @@ export function extractDeepVerifiableCriteria(scheme: Scheme): DeepCriterionSpec
       positiveAnswerMeansEligible: true,
       gapType: "hard_disqualifier",
       priority: 70,
-      title_hi: "कोई दोहरी समान सरकारी छात्रवृत्ति/योजना नहीं",
-      title_en: "No overlapping duplicate welfare benefit/scholarship",
-      question_hi: "क्या आप वर्तमान में किसी अन्य समान सरकारी छात्रवृत्ति या योजना का लाभ नहीं ले रहे हैं?",
-      question_en: "Confirm you are NOT simultaneously receiving an overlapping scholarship/benefit?",
+      title_hi: "कोई दोहरी समान सरकारी छात्रवृत्ति नहीं",
+      title_en: "No overlapping duplicate scholarship",
+      question_hi: "क्या आप वर्तमान में किसी अन्य समान सरकारी छात्रवृत्ति योजना का लाभ नहीं ले रहे हैं?",
+      question_en: "Confirm you are NOT simultaneously receiving an overlapping scholarship?",
+      chips_hi: ["हाँ, कोई दूसरी समान छात्रवृत्ति नहीं मिल रही", "नहीं, पहले से दूसरी मिल रही है"],
+      chips_en: ["Confirmed — no overlapping scholarship", "Already receiving another scholarship"],
+      remediation_hi: "सरकारी नियम के अनुसार एक ही उद्देश्य के लिए दोहरी छात्रवृत्ति वर्जित है।",
+      remediation_en: "Simultaneous overlapping scholarships for the same purpose are not permitted.",
+    });
+  } else if (/overlapping\s+(?:welfare\s+)?(?:benefit|pension|scheme)/i.test(prose)) {
+    pushSpec({
+      id: "cond:no_overlapping_benefit",
+      kind: "scheme_condition",
+      storageKey: "no_overlapping_benefit",
+      positiveAnswerMeansEligible: true,
+      gapType: "hard_disqualifier",
+      priority: 70,
+      title_hi: "कोई दोहरी समान सरकारी योजना/लाभ नहीं",
+      title_en: "No overlapping duplicate welfare benefit",
+      question_hi: "क्या आप वर्तमान में किसी अन्य समान सरकारी लाभ या योजना की दोहरी सुविधा नहीं ले रहे हैं?",
+      question_en: "Confirm you are NOT simultaneously receiving an overlapping government benefit?",
       chips_hi: ["हाँ, कोई दूसरी समान योजना नहीं मिल रही", "नहीं, पहले से दूसरी मिल रही है"],
       chips_en: ["Confirmed — no overlapping benefit", "Already receiving another scheme"],
-      remediation_hi: "सरकारी नियम के अनुसार एक ही उद्देश्य के लिए दोहरी छात्रवृत्ति/लाभ वर्जित है।",
-      remediation_en: "Simultaneous overlapping scholarships for the same purpose are not permitted.",
+      remediation_hi: "सरकारी नियम के अनुसार एक ही उद्देश्य के लिए दोहरी सरकारी सहायता वर्जित है।",
+      remediation_en: "Simultaneous overlapping government benefits for the same purpose are not permitted.",
     });
   }
 
@@ -1077,8 +1115,10 @@ export function auditSchemeDeeply(
   if (!docsVerifiedManually && Array.isArray(scheme.documents_required)) {
     scheme.documents_required.forEach((doc, idx) => {
       if (!checkDocumentReady(doc, safeProfile)) {
-        const displayNameHi = scheme.localized_docs?.hi?.[idx] || doc;
-        const displayNameEn = scheme.localized_docs?.en?.[idx] || doc;
+        const displayNameHi =
+          scheme.localized_docs?.hi?.[idx] || translateDocLabelLightweight(doc, "hi");
+        const displayNameEn =
+          scheme.localized_docs?.en?.[idx] || translateDocLabelLightweight(doc, "en");
         documentGaps.push({
           documentName: doc,
           displayName_hi: displayNameHi,
@@ -1093,15 +1133,18 @@ export function auditSchemeDeeply(
   const hardFailures = failedCriteria.filter((c) => c.gapType === "hard_disqualifier");
   const fixableFailures = failedCriteria.filter((c) => c.gapType === "fixable_gap");
 
+  const cleanSchemeNameHi = stripVerificationTags(scheme.name.hi) || scheme.name.hi;
+  const cleanSchemeNameEn = stripVerificationTags(scheme.name.en) || scheme.name.en;
+
   const unverifiedNotice =
     scheme.verification_status === "verify_latest_notification" ||
     scheme.confidence === "needs-verification"
       ? {
           hi:
-            scheme.verification_note?.hi ||
+            stripVerificationTags(scheme.verification_note?.hi) ||
             "ध्यान दें: इस योजना की वर्तमान सक्रिय तिथि, राशि या कट-ऑफ आधिकारिक .gov.in पोर्टल की नवीनतम अधिसूचना पर अवश्य सत्यापित करें।",
           en:
-            scheme.verification_note?.en ||
+            stripVerificationTags(scheme.verification_note?.en) ||
             "Note: Please verify the active application window and exact slab on the official .gov.in portal notification.",
         }
       : undefined;
@@ -1159,14 +1202,14 @@ export function auditSchemeDeeply(
   const verifiedKnownSummary_hi = knownHi
     ? `पहले से सत्यापित (${knownHi}) — ${
         nextCriterion
-          ? `अब ${scheme.name.hi} की ${missingCriteria.length} शेष शर्तें जाँचते हैं`
+          ? `अब ${cleanSchemeNameHi} की ${missingCriteria.length} शेष शर्तें जाँचते हैं`
           : `सभी नियम जाँचे गए`
       }`
     : "";
   const verifiedKnownSummary_en = knownEn
     ? `Already verified (${knownEn}) — ${
         nextCriterion
-          ? `checking ${missingCriteria.length} remaining condition(s) for ${scheme.name.en}`
+          ? `checking ${missingCriteria.length} remaining condition(s) for ${cleanSchemeNameEn}`
           : `all rules checked`
       }`
     : "";
@@ -1180,7 +1223,10 @@ export function auditSchemeDeeply(
   return {
     schemeId: scheme.id,
     schemeCode: scheme.scheme_code,
-    schemeName: scheme.name,
+    schemeName: {
+      hi: cleanSchemeNameHi,
+      en: cleanSchemeNameEn,
+    },
     status,
     shouldShortCircuit,
     totalChecks: Math.max(1, totalChecks),

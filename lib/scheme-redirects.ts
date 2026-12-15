@@ -119,7 +119,7 @@ export const SCHEME_REDIRECTS: SchemeRedirectEntry[] = [
     old_name_en: "Jai Bhim Mukhyamantri Pratibha Vikas Yojana",
     old_name_hi: "जय भीम मुख्यमंत्री प्रतिभा विकास योजना",
     replacement_codes: ["DL-011", "DL-003"],
-    alert_title_hi: "🔔 नवीनतम सरकारी सूचना सत्यापित करें ([VERIFY LATEST NOTIFICATION])",
+    alert_title_hi: "🔔 नवीनतम सरकारी सूचना सत्यापित करें",
     alert_title_en: "🔔 Verify Latest 2026–27 Notification Status",
     alert_message_hi:
       "2026–27 में सक्रिय कोचिंग सूची की पुष्टि के लिए कृपया scstwelfare.delhi.gov.in व edudel.nic.in (DL-011 / DL-003) की नवीनतम अधिसूचना देखें।",
@@ -423,7 +423,7 @@ export const SCHEME_REDIRECTS: SchemeRedirectEntry[] = [
     old_name_en: "Proposed ₹1,000/Month Women's Allowance (Punjab)",
     old_name_hi: "प्रस्तावित ₹1,000/माह महिला सम्मान भत्ता (पंजाब)",
     replacement_codes: ["PB-022", "PB-027"],
-    alert_title_hi: "🔔 नवीनतम अधिसूचना सत्यापित करें ([VERIFY LATEST NOTIFICATION])",
+    alert_title_hi: "🔔 नवीनतम अधिसूचना सत्यापित करें",
     alert_title_en: "🔔 Verify Latest Punjab Finance/WCD Notification",
     alert_message_hi:
       "पंजाब में ₹1,000/माह महिला भत्ते की वर्तमान कार्यान्वयन स्थिति हेतु आधिकारिक पंजाब सरकार पोर्टल सत्यापित करें। सक्रिय योजनाएं: PB-022 (माता तृप्ता) व PB-027 (विधवा/निराश्रित पेंशन ₹1,500/माह)।",

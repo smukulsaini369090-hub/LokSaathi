@@ -495,6 +495,7 @@ export function EligibilityChecker({
               <div role="group" aria-labelledby="elig-occupation-label" className="flex flex-wrap gap-1.5">
                 {[
                   { id: "farmer", name: language === "hi" ? "🌾 किसान" : "🌾 Farmer" },
+                  { id: "senior_citizen", name: language === "hi" ? "👴 वरिष्ठ नागरिक (60+)" : "👴 Senior Citizen (60+)" },
                   { id: "student", name: language === "hi" ? "📚 छात्र / विद्यार्थी" : "📚 Student" },
                   { id: "laborer", name: language === "hi" ? "👷 श्रमिक / मज़दूर" : "👷 Worker / Labour" },
                   { id: "street_vendor", name: language === "hi" ? "🛒 स्ट्रीट वेंडर" : "🛒 Street Vendor" },

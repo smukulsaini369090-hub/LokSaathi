@@ -1,9 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  Bookmark,
+  BookmarkCheck,
   ShieldCheck,
   Sparkles,
   Volume2,
@@ -16,6 +18,8 @@ import { EligibilityChecker } from "@/components/EligibilityChecker";
 import { AntiDalalShield } from "@/components/AntiDalalShield";
 import { ensureSafeHttpUrl } from "@/lib/anti-dalal";
 import { translateDocumentName } from "@/lib/document-labels";
+import { stripVerificationTags } from "@/lib/eligibility-core";
+import { isSchemeSaved, saveScheme, removeScheme } from "@/lib/offline";
 import type { Scheme } from "@/lib/scheme-types";
 
 interface SchemeDetailClientProps {
@@ -39,13 +43,51 @@ export function SchemeDetailClient({
   const candidateAlternatives = alternativeSchemes ?? allSchemes ?? [];
   const { language } = useLanguage();
   const { speak, stop, isPlaying, prewarmTTS } = useSpeechSynthesis();
+  const [saved, setSaved] = useState(false);
+  const saveLockRef = useRef(false);
 
-  const title = language === "hi" ? scheme.name.hi : scheme.name.en;
-  const subTitle = language === "hi" ? scheme.name.en : scheme.name.hi;
-  const benefitPrimary =
-    language === "hi" ? scheme.benefit.summary_hi : scheme.benefit.summary_en;
-  const benefitSecondary =
-    language === "hi" ? scheme.benefit.summary_en : scheme.benefit.summary_hi;
+  useEffect(() => {
+    let active = true;
+    isSchemeSaved(scheme.id)
+      .then((res) => {
+        if (active) setSaved(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [scheme.id]);
+
+  const handleSaveToggle = async () => {
+    if (saveLockRef.current) return;
+    saveLockRef.current = true;
+    try {
+      if (saved) {
+        await removeScheme(scheme.id);
+        setSaved(false);
+      } else {
+        await saveScheme({
+          scheme,
+          match_confidence: "high",
+          match_reason_hi: "योजना विवरण से सहेजी गई",
+          match_reason_en: "Saved from scheme guide",
+          missing_fields: [],
+        });
+        setSaved(true);
+      }
+    } finally {
+      saveLockRef.current = false;
+    }
+  };
+
+  const title = stripVerificationTags(language === "hi" ? scheme.name.hi : scheme.name.en);
+  const subTitle = stripVerificationTags(language === "hi" ? scheme.name.en : scheme.name.hi);
+  const benefitPrimary = stripVerificationTags(
+    language === "hi" ? scheme.benefit.summary_hi : scheme.benefit.summary_en
+  );
+  const benefitSecondary = stripVerificationTags(
+    language === "hi" ? scheme.benefit.summary_en : scheme.benefit.summary_hi
+  );
 
   const handleListenSummary = () => {
     prewarmTTS();
@@ -85,7 +127,7 @@ export function SchemeDetailClient({
           </span>
         </Link>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={handleListenSummary}
@@ -121,6 +163,41 @@ export function SchemeDetailClient({
               {language === "hi" ? "क्या मैं पात्र हूँ?" : "Am I Eligible?"}
             </span>
           </a>
+
+          <button
+            type="button"
+            onClick={() => void handleSaveToggle()}
+            aria-pressed={saved}
+            aria-label={
+              saved
+                ? language === "hi"
+                  ? "सहेजी गई से हटाएं"
+                  : "Remove from saved"
+                : language === "hi"
+                ? "ऑफ़लाइन सहेजें"
+                : "Save Offline"
+            }
+            className={`inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-full transition-colors min-h-[44px] border cursor-pointer ${
+              saved
+                ? "bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100"
+                : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+            }`}
+          >
+            {saved ? (
+              <BookmarkCheck className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
+            ) : (
+              <Bookmark className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
+            )}
+            <span>
+              {saved
+                ? language === "hi"
+                  ? "सहेजी गई"
+                  : "Saved"
+                : language === "hi"
+                ? "ऑफ़लाइन सहेजें"
+                : "Save Offline"}
+            </span>
+          </button>
 
           <Link
             href={`/schemes?verify=${encodeURIComponent(scheme.id)}`}
@@ -184,7 +261,7 @@ export function SchemeDetailClient({
                   : "⚠️ Verify Latest Notification"}
               </p>
               <p>
-                {scheme.verification_note?.[language] ||
+                {stripVerificationTags(scheme.verification_note?.[language]) ||
                   (language === "hi"
                     ? "वर्तमान 2026–27 सक्रिय आवेदन विंडो, राशि स्लैब और नियम कृपया आधिकारिक सरकारी पोर्टल पर सत्यापित करें।"
                     : "Always check active 2026–27 application window, exact slab, and official circular on the portal before applying.")}

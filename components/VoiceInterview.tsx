@@ -536,19 +536,21 @@ export function VoiceInterview({
     if (!previousSavedProfile) return;
     setProfile(previousSavedProfile);
     setPreviousSavedProfile(null);
+    setTargetSchemeId(null);
     handleUserSubmit(
       language === "hi"
         ? "पिछले विवरण के आधार पर योजनाएं दिखाएं"
         : "Show schemes for my saved profile",
-      { customProfile: previousSavedProfile, forceComplete: true }
+      { customProfile: previousSavedProfile, forceComplete: true, targetSchemeIdOverride: null }
     );
   };
 
   const handleManualShowSchemes = () => {
     if (Object.keys(profile).length === 0 || isProcessing) return;
+    setTargetSchemeId(null);
     handleUserSubmit(
       language === "hi" ? "सीधे योजनाएं दिखाएं" : "Show schemes now",
-      { forceComplete: true }
+      { forceComplete: true, targetSchemeIdOverride: null }
     );
   };
 
@@ -758,7 +760,8 @@ export function VoiceInterview({
     userText: string,
     customProfile?: Partial<UserProfile>,
     forceComplete = false,
-    acknowledgmentOverride?: string
+    acknowledgmentOverride?: string,
+    targetSchemeIdOverride?: string | null
   ) => {
     let schemesPool = mergedSchemesPool;
     const inferredState =
@@ -780,7 +783,10 @@ export function VoiceInterview({
       } catch {}
     }
 
-    const effectiveTargetId = activeDeepSchemeId || targetSchemeId;
+    const effectiveTargetId =
+      targetSchemeIdOverride !== undefined
+        ? targetSchemeIdOverride
+        : activeDeepSchemeId || targetSchemeId;
     const stateOutput = runIntakeStateMachine({
       userMessage: userText,
       currentProfile: customProfile || profile,
@@ -907,6 +913,7 @@ export function VoiceInterview({
     options: {
       forceComplete?: boolean;
       customProfile?: Partial<UserProfile>;
+      targetSchemeIdOverride?: string | null;
     } = {}
   ) => {
     const trimmed = text.trim();
@@ -920,12 +927,17 @@ export function VoiceInterview({
     setTypedInput("");
     setIsProcessing(true);
 
+    const resolvedTargetId =
+      options.targetSchemeIdOverride !== undefined
+        ? options.targetSchemeIdOverride
+        : activeDeepSchemeId || targetSchemeId;
+
     try {
       const data = await fetchVoiceProcessWithTimeout({
         transcript: trimmed,
         conversation_history: messages,
         user_profile: options.customProfile || profile,
-        target_scheme_id: activeDeepSchemeId || targetSchemeId,
+        target_scheme_id: resolvedTargetId,
         expected_field: expectedField,
         audit_mode: isDeepVerifyMode ? "deep_verify" : "general",
         force_complete: Boolean(options.forceComplete),
@@ -940,7 +952,9 @@ export function VoiceInterview({
       await runLocalDeterministicFallback(
         trimmed,
         options.customProfile,
-        Boolean(options.forceComplete)
+        Boolean(options.forceComplete),
+        undefined,
+        options.targetSchemeIdOverride
       );
     } finally {
       if (sessionVersionRef.current === requestVersion) {
@@ -959,7 +973,7 @@ export function VoiceInterview({
       cleanValue.toLowerCase().includes("discover all eligible")
     ) {
       setTargetSchemeId(null);
-      handleUserSubmit(cleanValue);
+      handleUserSubmit(cleanValue, { forceComplete: true, targetSchemeIdOverride: null });
       return;
     }
     if (cleanValue.includes("नई जांच शुरू") || cleanValue.toLowerCase().includes("start fresh")) {

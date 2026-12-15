@@ -18,6 +18,7 @@ import { useSpeechSynthesis } from "@/hooks/useSpeechSynthesis";
 import { isSchemeSaved, saveScheme, removeScheme } from "@/lib/offline";
 import { ensureSafeHttpUrl } from "@/lib/anti-dalal";
 import { translateDocumentName } from "@/lib/document-labels";
+import { stripVerificationTags } from "@/lib/eligibility-core";
 import type { SchemeMatch } from "@/lib/scheme-matcher";
 
 interface SchemeCardProps {
@@ -43,9 +44,10 @@ export function SchemeCard({
   const saveLockRef = useRef(false);
   const { speak, stop, isPlaying } = useSpeechSynthesis();
 
-  const schemeName = language === "hi" ? scheme.name.hi : scheme.name.en;
-  const benefitSummary =
-    language === "hi" ? scheme.benefit.summary_hi : scheme.benefit.summary_en;
+  const schemeName = stripVerificationTags(language === "hi" ? scheme.name.hi : scheme.name.en);
+  const benefitSummary = stripVerificationTags(
+    language === "hi" ? scheme.benefit.summary_hi : scheme.benefit.summary_en
+  );
   const reason = language === "hi" ? match_reason_hi : match_reason_en;
 
   // Check saved status on mount
@@ -114,8 +116,8 @@ export function SchemeCard({
       .join(", ");
     const shareText =
       language === "hi"
-        ? `🏛️ *${scheme.name.hi}*\n💰 *लाभ:* ${scheme.benefit.summary_hi}\n📄 *ज़रूरी कागज़:* ${docsText}\n\n✅ *लोकसाथी पर पात्रता और आवेदन देखें:*\n${detailUrl}`
-        : `🏛️ *${scheme.name.en}*\n💰 *Benefit:* ${scheme.benefit.summary_en}\n📄 *Required Documents:* ${docsText}\n\n✅ *Check eligibility & apply on LokSaathi:*\n${detailUrl}`;
+        ? `🏛️ *${stripVerificationTags(scheme.name.hi)}*\n💰 *लाभ:* ${stripVerificationTags(scheme.benefit.summary_hi)}\n📄 *ज़रूरी कागज़:* ${docsText}\n\n✅ *लोकसाथी पर पात्रता और आवेदन देखें:*\n${detailUrl}`
+        : `🏛️ *${stripVerificationTags(scheme.name.en)}*\n💰 *Benefit:* ${stripVerificationTags(scheme.benefit.summary_en)}\n📄 *Required Documents:* ${docsText}\n\n✅ *Check eligibility & apply on LokSaathi:*\n${detailUrl}`;
 
     const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareText)}`;
     window.open(waUrl, "_blank", "noopener,noreferrer");

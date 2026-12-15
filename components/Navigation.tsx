@@ -9,11 +9,19 @@ import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
 
 export function Header() {
+  const pathname = usePathname();
   const { language } = useLanguage();
   const { isStandalone, isIOS, triggerInstall } = usePwaInstall();
   const [showInstallGuide, setShowInstallGuide] = useState(false);
   const installBtnRef = useRef<HTMLButtonElement>(null);
   const closeDialogBtnRef = useRef<HTMLButtonElement>(null);
+
+  const desktopLinks = [
+    { href: "/", label: language === "hi" ? "होम" : "Home" },
+    { href: "/schemes", label: language === "hi" ? "योजनाएं" : "Schemes" },
+    { href: "/document", label: language === "hi" ? "दस्तावेज़" : "Document" },
+    { href: "/saved", label: language === "hi" ? "सहेजी गई" : "Saved" },
+  ];
 
   useEffect(() => {
     if (!showInstallGuide) return;
@@ -38,7 +46,7 @@ export function Header() {
   return (
     <>
       <header className="sticky top-0 z-40 bg-white/90 backdrop-blur-md border-b border-gray-200">
-        <div className="max-w-2xl mx-auto px-2.5 sm:px-4 h-14 flex items-center justify-between gap-1 sm:gap-2">
+        <div className="max-w-4xl mx-auto px-2.5 sm:px-4 h-14 flex items-center justify-between gap-1 sm:gap-2">
           <Link href="/" className="flex items-center gap-1.5 sm:gap-2 min-h-[44px] shrink-0">
             <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-lg shadow-sm shrink-0">
               लो
@@ -52,6 +60,28 @@ export function Header() {
               </span>
             </div>
           </Link>
+
+          <nav
+            aria-label={language === "hi" ? "मुख्य नेविगेशन" : "Primary Navigation"}
+            className="hidden md:flex items-center gap-1"
+          >
+            {desktopLinks.map((item) => {
+              const isActive = pathname === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold inline-flex items-center transition-colors whitespace-nowrap ${
+                    isActive
+                      ? "bg-blue-50 text-blue-700"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
 
           <div className="flex items-center gap-1 sm:gap-2 min-w-0">
             {!isStandalone && (
@@ -223,7 +253,10 @@ export function BottomNav() {
   ];
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-gray-200 shadow-lg pb-safe">
+    <nav
+      aria-label={language === "hi" ? "मोबाइल मुख्य नेविगेशन" : "Mobile Navigation"}
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-gray-200 shadow-lg pb-safe"
+    >
       <div className="max-w-2xl mx-auto px-2 h-16 flex items-center justify-around">
         {navItems.map((item) => {
           const isActive = pathname === item.href;

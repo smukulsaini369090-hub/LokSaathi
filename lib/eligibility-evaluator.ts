@@ -12,6 +12,7 @@ import {
   evaluateSchemeEligibilityCore,
   selectCandidateAlternatives,
   detectTargetScheme,
+  stripVerificationTags,
   type CriterionGapType,
   type EvaluatedCriterion,
   type CoreEligibilityAuditResult,
@@ -20,6 +21,7 @@ import {
 export {
   selectCandidateAlternatives,
   detectTargetScheme,
+  stripVerificationTags,
   type CriterionGapType,
   type EvaluatedCriterion,
   type CoreEligibilityAuditResult,

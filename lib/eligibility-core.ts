@@ -574,6 +574,21 @@ export function selectCandidateAlternatives(
 }
 
 /**
+ * Strips internal editorial tags (e.g. `[VERIFY LATEST NOTIFICATION]`) from citizen-facing UI copy.
+ */
+export function stripVerificationTags(text: string | undefined | null): string {
+  if (!text) return "";
+  return text
+    .replace(/\(\s*\[VERIFY LATEST NOTIFICATION\]\s*\)/gi, "")
+    .replace(/\[VERIFY LATEST NOTIFICATION\]/gi, "")
+    .replace(/नोट\s*\(\s*\)\s*:/g, "नोट:")
+    .replace(/Notice\s*\(\s*\)\s*:/gi, "Notice:")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([.,।:])/g, "$1")
+    .trim();
+}
+
+/**
  * Fuzzy target-scheme detector across Hindi, English, Hinglish, and acronyms.
  */
 export function detectTargetScheme(message: string, allSchemes: Scheme[]): Scheme | null {
@@ -666,16 +681,22 @@ export function detectTargetScheme(message: string, allSchemes: Scheme[]): Schem
 
     const STOPWORDS = new Set([
       "योजना", "योजनाएं", "scheme", "schemes", "yojana", "yojna", "yojnaa",
-      "kisan", "किसान", "student", "छात्र", "pension", "पेंशन", "punjab", "पंजाब",
+      "kisan", "किसान", "student", "छात्र", "विद्यार्थी", "pension", "पेंशन", "punjab", "पंजाब",
       "delhi", "दिल्ली", "haryana", "हरियाणा", "uttar", "pradesh", "प्रदेश", "उत्तर",
       "pradhan", "mantri", "प्रधानमंत्री", "mukh", "mantri", "मुख्यमंत्री", "national",
       "राष्ट्रीय", "central", "state", "राज्य", "welfare", "कल्याण", "india", "bharat",
+      "senior", "citizen", "citizens", "वरिष्ठ", "नागरिक", "elderly", "बुजुर्ग", "retired",
+      "रिटायर्ड", "सेवानिवृत्त", "male", "female", "woman", "women", "महिला", "पुरुष",
+      "girl", "boy", "लड़की", "लड़का", "worker", "labour", "laborer", "shramik", "मजदूर",
+      "श्रमिक", "business", "व्यवसाय", "व्यापार", "widow", "विधवा", "general", "सामान्य",
+      "income", "saving", "savings", "बचत", "unemployed", "बेरोजगार", "homemaker", "गृहिणी",
+      "minor", "annual", "monthly", "assistance", "support", "सहायता", "भत्ता", "allowance",
     ]);
     const enSegments = Array.from(
-      new Set(enName.split(/[\s()\-]+/).filter((seg) => seg.length >= 4 && !STOPWORDS.has(seg)))
+      new Set(enName.split(/[\s()\-'"/]+/).filter((seg) => seg.length >= 4 && !STOPWORDS.has(seg)))
     );
     const hiSegments = Array.from(
-      new Set(hiName.split(/[\s()\-]+/).filter((seg) => seg.length >= 3 && !STOPWORDS.has(seg)))
+      new Set(hiName.split(/[\s()\-'"/]+/).filter((seg) => seg.length >= 3 && !STOPWORDS.has(seg)))
     );
 
     const matchEnSegCount = enSegments.filter((seg) => text.includes(seg)).length;

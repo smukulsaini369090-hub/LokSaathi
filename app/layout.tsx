@@ -63,7 +63,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="hi" suppressHydrationWarning>
-      <body className="min-h-screen bg-slate-50 text-gray-900 font-sans antialiased pb-20 selection:bg-blue-100 selection:text-blue-900">
+      <body className="min-h-screen bg-slate-50 text-gray-900 font-sans antialiased pb-20 md:pb-8 selection:bg-blue-100 selection:text-blue-900">
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2.5 focus:rounded-xl focus:bg-blue-700 focus:text-white focus:text-sm focus:font-bold focus:shadow-lg"

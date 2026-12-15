@@ -15,6 +15,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import { ensureSafeHttpUrl } from "@/lib/anti-dalal";
+import { stripVerificationTags } from "@/lib/eligibility-core";
 import type { DeepAuditResult } from "@/lib/scheme-verifier";
 
 interface DeepVerdictCardProps {
@@ -33,7 +34,9 @@ export function DeepVerdictCard({
   const [showAllTicks, setShowAllTicks] = useState(false);
 
   const safeApplyUrl = ensureSafeHttpUrl(audit.officialApplyUrl, audit.sourceUrl);
-  const schemeTitle = language === "hi" ? audit.schemeName.hi : audit.schemeName.en;
+  const schemeTitle = stripVerificationTags(
+    language === "hi" ? audit.schemeName.hi : audit.schemeName.en
+  );
 
   if (audit.status === "REDIRECT_WARNING" && audit.redirectEntry) {
     const r = audit.redirectEntry;
@@ -152,16 +155,20 @@ export function DeepVerdictCard({
               {audit.alternativeSchemes.slice(0, 3).map((alt) => (
                 <div
                   key={alt.scheme.id}
-                  className="p-3 rounded-xl bg-white border border-blue-200 flex flex-wrap items-center justify-between gap-2"
+                  className="p-3 rounded-xl bg-white border border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-slate-900">
-                      {language === "hi" ? alt.scheme.name.hi : alt.scheme.name.en}
+                    <p className="text-xs font-bold text-slate-900 leading-snug">
+                      {stripVerificationTags(
+                        language === "hi" ? alt.scheme.name.hi : alt.scheme.name.en
+                      )}
                     </p>
                     <p className="text-[11px] text-slate-600 line-clamp-2 mt-0.5">
-                      {language === "hi"
-                        ? alt.scheme.benefit.summary_hi
-                        : alt.scheme.benefit.summary_en}
+                      {stripVerificationTags(
+                        language === "hi"
+                          ? alt.scheme.benefit.summary_hi
+                          : alt.scheme.benefit.summary_en
+                      )}
                     </p>
                   </div>
 
@@ -169,7 +176,7 @@ export function DeepVerdictCard({
                     <button
                       type="button"
                       onClick={() => onVerifyAlternative(alt.scheme.id)}
-                      className="min-h-[44px] px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                      className="min-h-[44px] w-full sm:w-auto justify-center px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
                     >
                       <span>
                         {language === "hi"
@@ -181,7 +188,7 @@ export function DeepVerdictCard({
                   ) : (
                     <Link
                       href={`/schemes?verify=${encodeURIComponent(alt.scheme.id)}`}
-                      className="min-h-[44px] px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+                      className="min-h-[44px] w-full sm:w-auto justify-center px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
                     >
                       <span>
                         {language === "hi"

@@ -589,13 +589,28 @@ export function runIntakeStateMachine(
     ? detectSchemeRedirect(targetSchemeId)
     : detectSchemeRedirect(userMessage);
 
-  // Check if query targets a specific scheme (direct target ID, keyword, code, or redirect replacement)
+  // Check if query targets a specific scheme (direct target ID, keyword, code, or redirect replacement).
+  // Do NOT allow fuzzy segment matching to hijack routine demographic answers mid-discovery.
+  const CORE_DEMOGRAPHIC_FIELDS = new Set([
+    "age",
+    "gender",
+    "occupation",
+    "annual_income_inr",
+    "category",
+  ]);
+  const isRoutineDemographicReply =
+    auditMode !== "deep_verify" &&
+    !targetSchemeId &&
+    Boolean(expectedField && CORE_DEMOGRAPHIC_FIELDS.has(expectedField));
+
   let targetScheme: Scheme | null = targetSchemeId
     ? allSchemes.find(
         (s) =>
           s.id === targetSchemeId ||
           s.scheme_code?.toLowerCase() === targetSchemeId.toLowerCase()
       ) || null
+    : isRoutineDemographicReply
+    ? null
     : detectTargetScheme(userMessage, allSchemes);
 
   if (targetSchemeId && !targetScheme && schemeRedirect) {

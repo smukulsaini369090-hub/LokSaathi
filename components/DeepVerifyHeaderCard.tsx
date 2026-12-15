@@ -35,7 +35,7 @@ export function DeepVerifyHeaderCard({
     return (
       <div
         data-testid="deep-verify-header"
-        className="sticky top-2 z-20 mb-3 p-3.5 bg-indigo-50 border border-indigo-200 rounded-2xl shadow-sm flex items-center justify-between gap-2"
+        className="relative z-10 mb-3 p-3 sm:p-3.5 bg-indigo-50 border border-indigo-200 rounded-2xl shadow-sm flex items-center justify-between gap-2"
       >
         <div className="min-w-0">
           <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-700">
@@ -72,7 +72,7 @@ export function DeepVerifyHeaderCard({
   return (
     <div
       data-testid="deep-verify-header"
-      className="sticky top-2 z-20 mb-3 p-3.5 bg-white/95 backdrop-blur-sm border-2 border-indigo-300 rounded-2xl shadow-md space-y-2.5"
+      className="relative z-10 mb-3 p-3 sm:p-3.5 bg-white border-2 border-indigo-300 rounded-2xl shadow-sm space-y-2"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
@@ -92,8 +92,16 @@ export function DeepVerifyHeaderCard({
           </h2>
           <p className="text-xs font-semibold text-indigo-800 mt-0.5">
             {language === "hi"
-              ? `${audit.completedChecks} / ${audit.totalChecks} शर्तें जाँची गईं`
-              : `${audit.completedChecks} / ${audit.totalChecks} checks verified`}
+              ? `${audit.completedChecks} / ${audit.totalChecks} शर्तें जाँची गईं${
+                  audit.missingCriteria.length === 0 && audit.documentGaps.length > 0
+                    ? ` · ${audit.documentGaps.length} कागज़ात पुष्टि बाकी`
+                    : ""
+                }`
+              : `${audit.completedChecks} / ${audit.totalChecks} checks verified${
+                  audit.missingCriteria.length === 0 && audit.documentGaps.length > 0
+                    ? ` · ${audit.documentGaps.length} doc check(s) left`
+                    : ""
+                }`}
           </p>
         </div>
 
@@ -125,18 +133,16 @@ export function DeepVerifyHeaderCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
           <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 text-emerald-900 border border-emerald-200">
-            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+            <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" aria-hidden="true" />
             <span>
-              ✅ {audit.passedCriteria.length}{" "}
-              {language === "hi" ? "पास" : "Passed"}
+              {audit.passedCriteria.length} {language === "hi" ? "पास" : "Passed"}
             </span>
           </span>
 
           <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-200">
-            <HelpCircle className="w-3 h-3 text-amber-600" />
+            <HelpCircle className="w-3 h-3 text-amber-600 shrink-0" aria-hidden="true" />
             <span>
-              ❓ {audit.missingCriteria.length}{" "}
-              {language === "hi" ? "बाकी" : "Left"}
+              {audit.missingCriteria.length} {language === "hi" ? "बाकी" : "Left"}
             </span>
           </span>
 
@@ -148,12 +154,13 @@ export function DeepVerifyHeaderCard({
             }`}
           >
             <XCircle
-              className={`w-3 h-3 ${
+              className={`w-3 h-3 shrink-0 ${
                 blockerCount > 0 ? "text-rose-600" : "text-slate-400"
               }`}
+              aria-hidden="true"
             />
             <span>
-              ❌ {blockerCount}{" "}
+              {blockerCount}{" "}
               {language === "hi"
                 ? "गड़बड़"
                 : blockerCount === 1
@@ -163,10 +170,9 @@ export function DeepVerifyHeaderCard({
           </span>
 
           <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 text-blue-900 border border-blue-200">
-            <FileWarning className="w-3 h-3 text-blue-600" />
+            <FileWarning className="w-3 h-3 text-blue-600 shrink-0" aria-hidden="true" />
             <span>
-              📄 {audit.documentGaps.length}{" "}
-              {language === "hi" ? "कागज़ात" : "Docs"}
+              {audit.documentGaps.length} {language === "hi" ? "कागज़ात" : "Docs"}
             </span>
           </span>
         </div>
