@@ -154,4 +154,47 @@ describe("In-App Release Updates & What's Fixed Notifier", () => {
     });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+
+  it("does not trigger state updates after unmount when release manifest fetch settles late", async () => {
+    const bundled = getBundledRelease();
+    localStorage.setItem(SEEN_BUILD_STORAGE_KEY, bundled.buildId);
+
+    let resolveFetch!: (res: Response) => void;
+    global.fetch = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        })
+    ) as unknown as typeof fetch;
+
+    const { unmount } = render(
+      <LanguageProvider>
+        <AppUpdateNotifier checkDelayMs={5} />
+      </LanguageProvider>
+    );
+
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1));
+    unmount();
+    // Drain React's unmount passive-effect scheduler flush before simulating jsdom teardown
+    await new Promise((r) => setTimeout(r, 10));
+
+    const savedWindow = globalThis.window;
+    Reflect.deleteProperty(globalThis, "window");
+    try {
+      resolveFetch(
+        new Response(
+          JSON.stringify({
+            version: "1.7.0",
+            buildId: "1.7.0-next-deadbeef",
+            highlights_hi: ["सुधार १"],
+            highlights_en: ["Improvement 1"],
+          }),
+          { status: 200 }
+        )
+      );
+      await new Promise((r) => setTimeout(r, 10));
+    } finally {
+      globalThis.window = savedWindow;
+    }
+  });
 });

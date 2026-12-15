@@ -88,4 +88,30 @@ describe("SchemeCard Component", () => {
     const listenBtn = screen.getByRole("button", { name: /सुनें|listen/i });
     expect(listenBtn).toBeInTheDocument();
   });
+
+  it("does not trigger React state updates after unmount when isSchemeSaved resolves late", async () => {
+    const offline = await import("@/lib/offline");
+    let resolveSaved!: (val: boolean) => void;
+    vi.mocked(offline.isSchemeSaved).mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveSaved = resolve;
+        })
+    );
+
+    const { SchemeCard } = await import("@/components/SchemeCard");
+    const { unmount } = render(<SchemeCard match={mockMatch} language="hi" />);
+    unmount();
+    // Drain React's unmount passive-effect scheduler flush before simulating jsdom teardown
+    await new Promise((r) => setTimeout(r, 10));
+
+    const savedWindow = globalThis.window;
+    Reflect.deleteProperty(globalThis, "window");
+    try {
+      resolveSaved(true);
+      await new Promise((r) => setTimeout(r, 10));
+    } finally {
+      globalThis.window = savedWindow;
+    }
+  });
 });

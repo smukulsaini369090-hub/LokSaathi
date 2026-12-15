@@ -268,6 +268,14 @@ export function VoiceInterview({
   const inFlightRef = useRef(false);
   const sessionVersionRef = useRef(0);
   const lastDeepInitKeyRef = useRef<string | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const activeDeepSchemeId =
     verifySchemeId !== undefined && verifySchemeId !== null
@@ -343,13 +351,15 @@ export function VoiceInterview({
         setIsLoadingVerifyScheme(true);
         void onEnsureSchemes()
           .then((loaded) => {
-            if (Array.isArray(loaded) && loaded.length > 0) {
+            if (isMountedRef.current && Array.isArray(loaded) && loaded.length > 0) {
               setLocalSchemesPool(loaded);
             }
           })
           .catch(() => {})
           .finally(() => {
-            setIsLoadingVerifyScheme(false);
+            if (isMountedRef.current) {
+              setIsLoadingVerifyScheme(false);
+            }
           });
       }
       return;

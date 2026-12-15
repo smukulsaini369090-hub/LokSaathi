@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Bookmark, Search, WifiOff } from "lucide-react";
 import { SchemeCard } from "@/components/SchemeCard";
@@ -12,16 +12,24 @@ export default function SavedPage() {
   const { language } = useLanguage();
   const [savedSchemes, setSavedSchemes] = useState<SchemeMatch[]>([]);
   const [loading, setLoading] = useState(true);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const loadSchemes = async () => {
-    setLoading(true);
+    if (isMountedRef.current) setLoading(true);
     try {
       const schemes = await getSavedSchemes();
-      setSavedSchemes(schemes);
+      if (isMountedRef.current) setSavedSchemes(schemes);
     } catch (err) {
       console.error("Failed to load saved schemes:", err);
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) setLoading(false);
     }
   };
 

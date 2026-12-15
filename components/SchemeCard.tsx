@@ -42,7 +42,15 @@ export function SchemeCard({
   const [saved, setSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const saveLockRef = useRef(false);
+  const isMountedRef = useRef(true);
   const { speak, stop, isPlaying } = useSpeechSynthesis();
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const schemeName = stripVerificationTags(language === "hi" ? scheme.name.hi : scheme.name.en);
   const benefitSummary = stripVerificationTags(
@@ -50,9 +58,19 @@ export function SchemeCard({
   );
   const reason = language === "hi" ? match_reason_hi : match_reason_en;
 
-  // Check saved status on mount
+  // Check saved status on mount (guarded against unmounted state updates)
   useEffect(() => {
-    isSchemeSaved(scheme.id).then(setSaved);
+    let active = true;
+    isSchemeSaved(scheme.id)
+      .then((res) => {
+        if (active && isMountedRef.current) {
+          setSaved(res);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [scheme.id]);
 
   const handleSaveToggle = async () => {
@@ -62,7 +80,9 @@ export function SchemeCard({
     try {
       if (saved) {
         await removeScheme(scheme.id);
-        setSaved(false);
+        if (isMountedRef.current) {
+          setSaved(false);
+        }
         if (onRemove) onRemove(scheme.id);
       } else {
         let matchToSave = match;
@@ -91,12 +111,16 @@ export function SchemeCard({
         }
 
         await saveScheme(matchToSave);
-        setSaved(true);
+        if (isMountedRef.current) {
+          setSaved(true);
+        }
         if (onSave) onSave(matchToSave);
       }
     } finally {
       saveLockRef.current = false;
-      setIsSaving(false);
+      if (isMountedRef.current) {
+        setIsSaving(false);
+      }
     }
   };
 

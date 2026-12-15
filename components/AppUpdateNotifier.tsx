@@ -33,6 +33,9 @@ export function AppUpdateNotifier({ checkDelayMs = 1400 }: AppUpdateNotifierProp
   const pushedHistoryRef = useRef(false);
   const primaryBtnRef = useRef<HTMLButtonElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const isMountedRef = useRef(true);
+  const onboardingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isOpen = noticeKind !== "none" || isManualOpen;
 
@@ -64,7 +67,11 @@ export function AppUpdateNotifier({ checkDelayMs = 1400 }: AppUpdateNotifierProp
       const prev = previousFocusRef.current;
       previousFocusRef.current = null;
       if (prev && typeof prev.focus === "function") {
-        setTimeout(() => prev.focus(), 0);
+        if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = setTimeout(() => {
+          focusTimerRef.current = null;
+          if (isMountedRef.current) prev.focus();
+        }, 0);
       }
     },
     [noticeKind, release.buildId]
@@ -111,6 +118,7 @@ export function AppUpdateNotifier({ checkDelayMs = 1400 }: AppUpdateNotifierProp
           }
         } catch {}
       }
+      if (!isMountedRef.current) return;
 
       let remote: ReleaseManifest | null = null;
       if (typeof navigator === "undefined" || navigator.onLine !== false) {
@@ -131,6 +139,7 @@ export function AppUpdateNotifier({ checkDelayMs = 1400 }: AppUpdateNotifierProp
           if (timer) clearTimeout(timer);
         }
       }
+      if (!isMountedRef.current) return;
 
       const evaluation = evaluateAppUpdateState({
         bundled,
@@ -165,14 +174,20 @@ export function AppUpdateNotifier({ checkDelayMs = 1400 }: AppUpdateNotifierProp
 
   // Initial check + onboarding completion + SW update + visibility/online re-checks
   useEffect(() => {
+    isMountedRef.current = true;
     if (typeof window === "undefined") return;
 
+    let active = true;
     const timer = setTimeout(() => {
-      void runUpdateCheck();
+      if (active) void runUpdateCheck();
     }, checkDelayMs);
 
     const onOnboardingCompleted = () => {
-      setTimeout(() => void runUpdateCheck({ bypassThrottle: true }), 400);
+      if (onboardingTimerRef.current) clearTimeout(onboardingTimerRef.current);
+      onboardingTimerRef.current = setTimeout(() => {
+        onboardingTimerRef.current = null;
+        if (active) void runUpdateCheck({ bypassThrottle: true });
+      }, 400);
     };
 
     const onManualOpen = () => {
@@ -195,12 +210,12 @@ export function AppUpdateNotifier({ checkDelayMs = 1400 }: AppUpdateNotifierProp
       navigator.serviceWorker
         .getRegistration()
         .then((reg) => {
-          if (!reg) return;
+          if (!active || !reg) return;
           const handleUpdateFound = () => {
             const installing = reg.installing;
             if (!installing) return;
             installing.addEventListener("statechange", () => {
-              if (installing.state === "installed" && navigator.serviceWorker.controller) {
+              if (active && installing.state === "installed" && navigator.serviceWorker.controller) {
                 void runUpdateCheck({ bypassThrottle: true });
               }
             });
@@ -212,7 +227,17 @@ export function AppUpdateNotifier({ checkDelayMs = 1400 }: AppUpdateNotifierProp
     }
 
     return () => {
+      active = false;
+      isMountedRef.current = false;
       clearTimeout(timer);
+      if (onboardingTimerRef.current) {
+        clearTimeout(onboardingTimerRef.current);
+        onboardingTimerRef.current = null;
+      }
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+        focusTimerRef.current = null;
+      }
       window.removeEventListener("loksaathi_onboarding_completed", onOnboardingCompleted);
       window.removeEventListener("loksaathi_open_release_notes", onManualOpen);
       document.removeEventListener("visibilitychange", onVisibilityOrOnline);

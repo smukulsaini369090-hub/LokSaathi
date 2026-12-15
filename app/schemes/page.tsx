@@ -86,6 +86,14 @@ export default function SchemesPage() {
   const schemesByJurRef = useRef<Record<string, Scheme[]>>({});
   const inFlightPackRef = useRef<Map<string, Promise<Scheme[]>>>(new Map());
   const catalogInitializedRef = useRef(false);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const allSchemes = useMemo(() => {
     const seen = new Set<string>();
@@ -154,20 +162,28 @@ export default function SchemesPage() {
     if (inflight) return inflight;
 
     const p = (async () => {
-      setLoadingJurisdictions((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
-      setFailedJurisdictions((prev) => prev.filter((item) => item !== clean));
+      if (isMountedRef.current) {
+        setLoadingJurisdictions((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+        setFailedJurisdictions((prev) => prev.filter((item) => item !== clean));
+      }
       try {
         const list = await loadClientJurisdictionPack(clean);
         schemesByJurRef.current = { ...schemesByJurRef.current, [clean]: list };
-        setSchemesByJurisdiction(schemesByJurRef.current);
-        setLoadedJurisdictions((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+        if (isMountedRef.current) {
+          setSchemesByJurisdiction(schemesByJurRef.current);
+          setLoadedJurisdictions((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+        }
         return list;
       } catch (err) {
         console.warn(`Failed to load pack for ${clean}:`, err);
-        setFailedJurisdictions((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+        if (isMountedRef.current) {
+          setFailedJurisdictions((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+        }
         return [];
       } finally {
-        setLoadingJurisdictions((prev) => prev.filter((item) => item !== clean));
+        if (isMountedRef.current) {
+          setLoadingJurisdictions((prev) => prev.filter((item) => item !== clean));
+        }
         inFlightPackRef.current.delete(clean);
       }
     })();
@@ -181,7 +197,7 @@ export default function SchemesPage() {
       // Refresh manifest total count non-blockingly when available
       void loadClientManifest()
         .then((m) => {
-          if (typeof m.totalSchemes === "number" && m.totalSchemes > 0) {
+          if (isMountedRef.current && typeof m.totalSchemes === "number" && m.totalSchemes > 0) {
             setTotalCatalogCount(m.totalSchemes);
           }
         })
@@ -193,7 +209,9 @@ export default function SchemesPage() {
         const allJurs = Array.from(new Set(["central", ...STATE_JURISDICTION_IDS]));
         const pending = allJurs.filter((j) => !schemesByJurRef.current[j]);
         if (pending.length > 0) {
-          setAllStatesProgress({ completed: 0, total: pending.length });
+          if (isMountedRef.current) {
+            setAllStatesProgress({ completed: 0, total: pending.length });
+          }
           let completed = 0;
           const queue = [...pending];
           const runWorker = async () => {
@@ -202,12 +220,16 @@ export default function SchemesPage() {
               if (!nextJur) break;
               await loadSingleJurisdiction(nextJur);
               completed += 1;
-              setAllStatesProgress({ completed, total: pending.length });
+              if (isMountedRef.current) {
+                setAllStatesProgress({ completed, total: pending.length });
+              }
             }
           };
           // Cap concurrency strictly at <= 2 for budget 2G/3G devices
           await Promise.all([runWorker(), runWorker()]);
-          setAllStatesProgress(null);
+          if (isMountedRef.current) {
+            setAllStatesProgress(null);
+          }
         }
       } else if (requested === "other" || requested === "central") {
         await loadSingleJurisdiction("central");
