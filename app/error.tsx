@@ -4,6 +4,7 @@ import React, { useEffect } from "react";
 import Link from "next/link";
 import { AlertTriangle, RotateCcw, Home, Search } from "lucide-react";
 import { useLanguage } from "@/components/LanguageContext";
+import { TOTAL_SCHEMES } from "@/lib/catalog-meta";
 
 export default function RouteErrorBoundary({
   error,
@@ -63,7 +64,11 @@ export default function RouteErrorBoundary({
           className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-700 hover:underline min-h-[44px]"
         >
           <Search className="w-3.5 h-3.5" />
-          <span>{language === "hi" ? "519 सरकारी योजनाएं देखें" : "Browse 519 Verified Schemes"}</span>
+          <span>
+            {language === "hi"
+              ? `${TOTAL_SCHEMES} सरकारी योजनाएं देखें`
+              : `Browse ${TOTAL_SCHEMES} Verified Schemes`}
+          </span>
         </Link>
       </div>
     </div>

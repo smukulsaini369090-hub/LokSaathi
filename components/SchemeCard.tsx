@@ -63,9 +63,34 @@ export function SchemeCard({
         setSaved(false);
         if (onRemove) onRemove(scheme.id);
       } else {
-        await saveScheme(match);
+        let matchToSave = match;
+        const looksSlim =
+          !scheme.application_steps?.online || !scheme.anti_dalal?.middleman_warning;
+        const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+
+        if (looksSlim && isOnline && typeof fetch === "function") {
+          try {
+            const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+            const timer = controller ? setTimeout(() => controller.abort(), 2500) : null;
+            const res = await fetch(
+              `/api/schemes?id=${encodeURIComponent(scheme.id)}`,
+              controller ? { signal: controller.signal } : undefined
+            );
+            if (timer) clearTimeout(timer);
+            if (res.ok) {
+              const payload = await res.json().catch(() => null);
+              if (payload?.scheme?.id) {
+                matchToSave = { ...match, scheme: payload.scheme };
+              }
+            }
+          } catch {
+            // Fall back cleanly to saving the slim pack record offline
+          }
+        }
+
+        await saveScheme(matchToSave);
         setSaved(true);
-        if (onSave) onSave(match);
+        if (onSave) onSave(matchToSave);
       }
     } finally {
       saveLockRef.current = false;

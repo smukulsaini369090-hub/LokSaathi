@@ -4,12 +4,14 @@ import { describe, it, expect } from "vitest";
 import { loadAllSchemes, findSchemeByIdOrCode } from "@/lib/schemes-loader";
 import { evaluateSchemeEligibility } from "@/lib/eligibility-evaluator";
 import { getDocumentGuide } from "@/lib/document-guides";
+import { TOTAL_SCHEMES } from "@/lib/catalog-meta";
 import type { Scheme } from "@/lib/scheme-types";
 
 describe("Sprint 3: Scheme Eligibility Accuracy, Evaluator Guard & Official Portal Integrity", () => {
-  it("populates machine-checkable eligibility rules across all 519 schemes (zero empty-rule central schemes)", () => {
+  it("populates machine-checkable eligibility rules across all indexed schemes (zero empty-rule schemes)", () => {
     const all = loadAllSchemes();
-    expect(all.length).toBe(519);
+    expect(all.length).toBeGreaterThanOrEqual(519);
+    expect(all.length).toBe(TOTAL_SCHEMES);
 
     const emptyRuleSchemes = all.filter(
       (s) =>

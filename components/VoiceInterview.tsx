@@ -20,6 +20,13 @@ import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import { useSpeechSynthesis } from "@/hooks/useSpeechSynthesis";
 import { DeepVerifyHeaderCard } from "@/components/DeepVerifyHeaderCard";
 import { DeepVerdictCard } from "@/components/DeepVerdictCard";
+import { StatePicker } from "@/components/StatePicker";
+import { TOTAL_SCHEMES } from "@/lib/catalog-meta";
+import {
+  STATE_JURISDICTION_IDS,
+  detectStateFromText,
+  getJurisdictionDisplayName,
+} from "@/lib/jurisdictions";
 import { getStoredApiKey } from "@/lib/client-api-key";
 import { runIntakeStateMachine } from "@/lib/intake-state-machine";
 import { auditSchemeDeeply, type DeepAuditResult } from "@/lib/scheme-verifier";
@@ -79,19 +86,16 @@ interface VoiceInterviewProps {
   language: "hi" | "en";
   onProfileComplete: (profile: UserProfile, matches: SchemeMatch[]) => void;
   allSchemes?: Scheme[];
-  onEnsureSchemes?: () => Promise<Scheme[]>;
+  onEnsureSchemes?: (targetState?: string) => Promise<Scheme[]>;
   verifySchemeId?: string | null;
   onExitDeepVerify?: () => void;
   onSwitchVerifyScheme?: (schemeId: string) => void;
+  totalSchemesCount?: number;
 }
 
 const getDefaultChips = (lang: "hi" | "en") =>
   lang === "hi"
     ? [
-        "📍 पंजाब (PB)",
-        "📍 उत्तर प्रदेश (UP)",
-        "📍 दिल्ली (NCR)",
-        "📍 हरियाणा (HR)",
         "🌾 किसान भाई",
         "📚 छात्र / विद्यार्थी",
         "💼 छोटा व्यापारी / दुकानदार",
@@ -99,16 +103,21 @@ const getDefaultChips = (lang: "hi" | "en") =>
         "👩 गृहिणी / महिला",
       ]
     : [
-        "📍 Punjab (PB)",
-        "📍 Uttar Pradesh (UP)",
-        "📍 Delhi (NCR)",
-        "📍 Haryana (HR)",
         "🌾 Farmer",
         "📚 Student",
         "💼 Small Business",
         "👷 Worker / Labour",
         "👩 Homemaker / Woman",
       ];
+
+function hasStateSchemesInPool(pool: Scheme[], state?: string | null): boolean {
+  if (!state) return pool.length > 0;
+  const clean = state.toLowerCase();
+  if (clean === "other" || clean === "central") {
+    return pool.some((s) => (s.jurisdiction || s.state || "central").toLowerCase() === "central");
+  }
+  return pool.some((s) => (s.jurisdiction || s.state || "central").toLowerCase() === clean);
+}
 
 interface ProgressStepSpec {
   key: keyof Pick<
@@ -118,14 +127,6 @@ interface ProgressStepSpec {
   labelHi: string;
   labelEn: string;
 }
-
-const STATE_LABELS: Record<string, { hi: string; en: string }> = {
-  up: { hi: "उत्तर प्रदेश", en: "Uttar Pradesh" },
-  delhi: { hi: "दिल्ली", en: "Delhi" },
-  haryana: { hi: "हरियाणा", en: "Haryana" },
-  punjab: { hi: "पंजाब", en: "Punjab" },
-  other: { hi: "अन्य राज्य", en: "Other State" },
-};
 
 const GENDER_LABELS: Record<string, { hi: string; en: string }> = {
   female: { hi: "महिला", en: "Female" },
@@ -166,7 +167,7 @@ function formatProfileStepValue(
 ): string {
   if (key === "state") {
     const raw = String(val).toLowerCase();
-    return `: ${STATE_LABELS[raw]?.[lang] ?? String(val).toUpperCase()}`;
+    return `: ${getJurisdictionDisplayName(raw, lang).replace(/\s*\(NCT\)$/, "")}`;
   }
   if (key === "age") return `: ${val}`;
   if (key === "gender") {
@@ -207,6 +208,7 @@ export function VoiceInterview({
   verifySchemeId = null,
   onExitDeepVerify,
   onSwitchVerifyScheme,
+  totalSchemesCount = TOTAL_SCHEMES,
 }: VoiceInterviewProps) {
   const initialQuestion =
     language === "hi"
@@ -606,6 +608,27 @@ export function VoiceInterview({
       setPendingFields(data.pending_fields);
     }
 
+    // Cross-state voice sync: ensure client schemes pool loads target state pack seamlessly
+    const updatedState = updatedProfile.state;
+    let activePool = mergedSchemesPool;
+    if (
+      updatedState &&
+      (STATE_JURISDICTION_IDS.includes(updatedState) || updatedState === "other") &&
+      !hasStateSchemesInPool(activePool, updatedState) &&
+      onEnsureSchemes
+    ) {
+      try {
+        const ensured = await Promise.race<Scheme[]>([
+          onEnsureSchemes(updatedState),
+          new Promise<Scheme[]>((resolve) => setTimeout(() => resolve([]), 2500)),
+        ]);
+        if (Array.isArray(ensured) && ensured.length > 0) {
+          activePool = ensured;
+          setLocalSchemesPool(ensured);
+        }
+      } catch {}
+    }
+
     // Update dynamic chips
     if (Array.isArray(data.suggested_chips)) {
       setSuggestedChips(data.suggested_chips);
@@ -622,7 +645,7 @@ export function VoiceInterview({
         ? auditSchemeDeeply(
             activeSchemeForDeep,
             updatedProfile,
-            mergedSchemesPool,
+            activePool,
             language
           )
         : undefined);
@@ -738,10 +761,16 @@ export function VoiceInterview({
     acknowledgmentOverride?: string
   ) => {
     let schemesPool = mergedSchemesPool;
-    if (schemesPool.length === 0 && onEnsureSchemes) {
+    const inferredState =
+      customProfile?.state || profile.state || detectStateFromText(userText);
+    const needsPackSync =
+      schemesPool.length === 0 ||
+      Boolean(inferredState && !hasStateSchemesInPool(schemesPool, inferredState));
+
+    if (needsPackSync && onEnsureSchemes) {
       try {
         const ensured = await Promise.race<Scheme[]>([
-          onEnsureSchemes(),
+          onEnsureSchemes(inferredState),
           new Promise<Scheme[]>((resolve) => setTimeout(() => resolve([]), 2500)),
         ]);
         if (Array.isArray(ensured) && ensured.length > 0) {
@@ -1039,8 +1068,8 @@ export function VoiceInterview({
           <div className="pt-1.5 border-t border-blue-100 flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold text-blue-900">
               {language === "hi"
-                ? `🎯 519 → ${potentialCount} संभावित योजनाएं — सटीक मिलान के लिए ${Math.max(1, corePendingCount)} सवाल शेष`
-                : `🎯 519 → ${potentialCount} potential schemes — answer ${Math.max(1, corePendingCount)} more detail(s) for exact results`}
+                ? `🎯 ${totalSchemesCount} → ${potentialCount} संभावित योजनाएं — सटीक मिलान के लिए ${Math.max(1, corePendingCount)} सवाल शेष`
+                : `🎯 ${totalSchemesCount} → ${potentialCount} potential schemes — answer ${Math.max(1, corePendingCount)} more detail(s) for exact results`}
             </span>
             <button
               type="button"
@@ -1291,6 +1320,30 @@ export function VoiceInterview({
         )}
         <div ref={messagesEndRef} />
       </div>
+
+      {/* Shared Accessible State Picker on Turn 1 when state is not yet chosen */}
+      {!isDeepVerifyMode && !profile.state && !needsDisambiguation && (
+        <div className="mb-3 p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs space-y-2">
+          <p className="text-xs font-bold text-slate-700">
+            {language === "hi"
+              ? "अपना राज्य चुनें (या नीचे अपनी बात बोलें/लिखें):"
+              : "Choose your State (or speak/type below):"}
+          </p>
+          <StatePicker
+            language={language}
+            selectedState={profile.state}
+            otherOrCentralId="other"
+            includeOtherOrCentral={true}
+            showAllStatesModalButton={true}
+            disabled={isProcessing}
+            testId="voice-state-picker"
+            onSelectState={(_stateId, label) => {
+              if (inFlightRef.current || isProcessing) return;
+              void handleUserSubmit(language === "hi" ? label.hi : label.en);
+            }}
+          />
+        </div>
+      )}
 
       {/* Dynamic Contextual Suggestion Chips */}
       {suggestedChips.length > 0 && (!isDeepVerifyMode || Boolean(liveDeepAudit)) && (

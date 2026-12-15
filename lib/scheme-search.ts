@@ -28,14 +28,39 @@ const BILINGUAL_SYNONYM_GROUPS: Array<string[]> = [
   ["loan", "msme", "mudra", "business", "rozgar", "skill", "kaushal", "ऋण", "लोन", "रोजगार", "कौशल"],
 ];
 
-interface SchemeSearchEntry {
+export type JurisdictionFilterScope = "all" | "state_plus_central" | "state_only" | "central_only";
+
+interface SharedSearchIndex {
   db: AnyOrama;
   schemeById: Map<string, Scheme>;
-  count: number;
-  fingerprint: string;
+  indexedSignatures: Map<string, string>;
 }
 
-const indexCache = new WeakMap<Scheme[], SchemeSearchEntry>();
+let sharedIndex: SharedSearchIndex | null = null;
+
+function createEmptyIndex(): SharedSearchIndex {
+  return {
+    db: create({ schema: SCHEME_SEARCH_SCHEMA }),
+    schemeById: new Map<string, Scheme>(),
+    indexedSignatures: new Map<string, string>(),
+  };
+}
+
+export function resetSearchIndexCache(): void {
+  sharedIndex = null;
+}
+
+export function getIndexedSchemeCount(): number {
+  return sharedIndex?.indexedSignatures.size ?? 0;
+}
+
+export function getSchemeJurisdictionKey(scheme: Scheme): string {
+  return (scheme.jurisdiction || scheme.state || "central").toLowerCase();
+}
+
+function getSchemeSignature(scheme: Scheme): string {
+  return `${getSchemeJurisdictionKey(scheme)}|${scheme.scheme_code || ""}|${scheme.name?.en || ""}|${scheme.name?.hi || ""}`;
+}
 
 function buildAliasesForScheme(scheme: Scheme): string {
   const haystack = [
@@ -60,61 +85,139 @@ function buildAliasesForScheme(scheme: Scheme): string {
   return Array.from(aliasTokens).join(" ");
 }
 
-function getFingerprint(schemes: Scheme[]): string {
-  const first = schemes[0]?.id ?? "";
-  const last = schemes[schemes.length - 1]?.id ?? "";
-  return `${schemes.length}:${first}:${last}`;
+function toOramaDoc(scheme: Scheme) {
+  return {
+    id: scheme.id,
+    scheme_code: scheme.scheme_code || "",
+    state_key: getSchemeJurisdictionKey(scheme),
+    category: scheme.category || "",
+    department: scheme.department || "",
+    name_hi: scheme.name.hi || "",
+    name_en: scheme.name.en || "",
+    benefit_hi: scheme.benefit.summary_hi || "",
+    benefit_en: scheme.benefit.summary_en || "",
+    documents_text: (scheme.documents_required || []).join(" "),
+    aliases: buildAliasesForScheme(scheme),
+  };
 }
 
-function getOrBuildIndex(schemes: Scheme[]): SchemeSearchEntry {
-  const fingerprint = getFingerprint(schemes);
-  const cached = indexCache.get(schemes);
-  if (cached && cached.fingerprint === fingerprint) {
-    return cached;
+function insertDocsSynchronously(idx: SharedSearchIndex, list: Scheme[]): SharedSearchIndex {
+  if (list.length === 0) return idx;
+
+  // Reset if any existing ID was replaced by a different test fixture / version
+  for (const scheme of list) {
+    const existingSig = idx.indexedSignatures.get(scheme.id);
+    if (existingSig !== undefined && existingSig !== getSchemeSignature(scheme)) {
+      const rebuilt = createEmptyIndex();
+      sharedIndex = rebuilt;
+      idx = rebuilt;
+      break;
+    }
   }
 
-  const db = create({ schema: SCHEME_SEARCH_SCHEMA });
-  const schemeById = new Map<string, Scheme>();
-  const docs = schemes.map((scheme) => {
-    schemeById.set(scheme.id, scheme);
-    return {
-      id: scheme.id,
-      scheme_code: scheme.scheme_code || "",
-      state_key: scheme.state || "central",
-      category: scheme.category || "",
-      department: scheme.department || "",
-      name_hi: scheme.name.hi || "",
-      name_en: scheme.name.en || "",
-      benefit_hi: scheme.benefit.summary_hi || "",
-      benefit_en: scheme.benefit.summary_en || "",
-      documents_text: (scheme.documents_required || []).join(" "),
-      aliases: buildAliasesForScheme(scheme),
-    };
-  });
+  const seenInBatch = new Set<string>();
+  const pendingDocs: ReturnType<typeof toOramaDoc>[] = [];
 
-  if (docs.length > 0) {
-    // Pass batchSize > docs.length so Orama executes purely synchronously without event-loop yields
-    const maybePromise = insertMultiple(db, docs, docs.length + 1);
+  for (const scheme of list) {
+    if (!scheme?.id) continue;
+    if (seenInBatch.has(scheme.id)) continue;
+    seenInBatch.add(scheme.id);
+
+    idx.schemeById.set(scheme.id, scheme);
+    if (idx.indexedSignatures.has(scheme.id)) continue;
+
+    idx.indexedSignatures.set(scheme.id, getSchemeSignature(scheme));
+    pendingDocs.push(toOramaDoc(scheme));
+  }
+
+  if (pendingDocs.length > 0) {
+    // Pass batchSize > pendingDocs.length so Orama executes synchronously without yielding
+    const maybePromise = insertMultiple(idx.db, pendingDocs, pendingDocs.length + 1);
     if (maybePromise instanceof Promise) {
-      // Defensive guard: standard in-memory Orama without async plugins returns string[] synchronously
       void maybePromise.catch(() => {});
     }
   }
 
-  const entry: SchemeSearchEntry = { db, schemeById, count: schemes.length, fingerprint };
-  indexCache.set(schemes, entry);
-  return entry;
+  return idx;
 }
 
-function matchesStateAndCategory(
+function getOrEnsureSharedIndex(schemes: Scheme[]): SharedSearchIndex {
+  if (!sharedIndex) {
+    sharedIndex = createEmptyIndex();
+  }
+  sharedIndex = insertDocsSynchronously(sharedIndex, schemes);
+  return sharedIndex;
+}
+
+function yieldToMainThread(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window !== "undefined" && typeof (window as unknown as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback === "function") {
+      (window as unknown as { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback(
+        () => resolve(),
+        { timeout: 50 }
+      );
+      return;
+    }
+    setTimeout(resolve, 0);
+  });
+}
+
+/**
+ * Progressively warms the Orama search index across idle chunks (`useEffect`),
+ * deduplicating IDs beforehand so `DOCUMENT_ALREADY_EXISTS` is impossible.
+ */
+export async function warmSearchIndex(
+  schemes: Scheme[],
+  signal?: AbortSignal
+): Promise<void> {
+  if (!Array.isArray(schemes) || schemes.length === 0) return;
+  if (!sharedIndex) {
+    sharedIndex = createEmptyIndex();
+  }
+
+  const CHUNK_SIZE = 40;
+  for (let i = 0; i < schemes.length; i += CHUNK_SIZE) {
+    if (signal?.aborted) return;
+    const chunk = schemes.slice(i, i + CHUNK_SIZE);
+    sharedIndex = insertDocsSynchronously(sharedIndex || createEmptyIndex(), chunk);
+    if (i + CHUNK_SIZE < schemes.length) {
+      await yieldToMainThread();
+    }
+  }
+}
+
+export function matchesStateAndCategory(
   scheme: Scheme,
   selectedState: string,
-  selectedCategory: string
+  selectedCategory: string,
+  jurisdictionScope?: JurisdictionFilterScope
 ): boolean {
-  if (selectedState !== "all") {
-    if (selectedState === "central") {
-      if (scheme.state) return false;
-    } else if (scheme.state !== selectedState) {
+  const jur = getSchemeJurisdictionKey(scheme);
+  const cleanState = (selectedState || "all").toLowerCase();
+
+  if (jurisdictionScope) {
+    if (jurisdictionScope === "central_only") {
+      if (jur !== "central") return false;
+    } else if (jurisdictionScope === "state_only") {
+      if (cleanState !== "all" && cleanState !== "central" && cleanState !== "other") {
+        if (jur !== cleanState) return false;
+      } else if (cleanState === "central" || cleanState === "other") {
+        if (jur !== "central") return false;
+      }
+    } else if (jurisdictionScope === "state_plus_central") {
+      if (cleanState !== "all" && cleanState !== "central" && cleanState !== "other") {
+        if (jur !== cleanState && jur !== "central") return false;
+      } else if (cleanState === "central" || cleanState === "other") {
+        if (jur !== "central") return false;
+      }
+    }
+  } else if (cleanState !== "all") {
+    if (cleanState === "central" || cleanState === "other") {
+      if (jur !== "central") return false;
+    } else if (cleanState.endsWith("+central")) {
+      const targetState = cleanState.slice(0, -"+central".length);
+      if (jur !== targetState && jur !== "central") return false;
+    } else if (jur !== cleanState) {
       return false;
     }
   }
@@ -142,29 +245,31 @@ function matchesExactSubstring(scheme: Scheme, lowerQuery: string): boolean {
 
 /**
  * Offline, zero-cost bilingual + typo-tolerant scheme catalog search powered by @orama/orama,
- * combined with deterministic substring coverage for exact codes and compound Devanagari words.
+ * kept synchronous for useMemo while deduplicating IDs against incremental background warming.
  */
 export function searchSchemesCatalog(
   schemes: Scheme[],
   query: string,
   selectedState = "all",
-  selectedCategory = "all"
+  selectedCategory = "all",
+  jurisdictionScope?: JurisdictionFilterScope
 ): Scheme[] {
   if (!Array.isArray(schemes) || schemes.length === 0) return [];
 
   const trimmed = query.trim();
   const baseFiltered = schemes.filter((s) =>
-    matchesStateAndCategory(s, selectedState, selectedCategory)
+    matchesStateAndCategory(s, selectedState, selectedCategory, jurisdictionScope)
   );
   if (!trimmed || baseFiltered.length === 0) {
     return baseFiltered;
   }
 
+  const allowedIds = new Set(baseFiltered.map((s) => s.id));
   const lowerQuery = trimmed.toLowerCase();
-  const { db, schemeById } = getOrBuildIndex(schemes);
+  const idx = getOrEnsureSharedIndex(schemes);
   const tolerance = lowerQuery.length >= 5 && !/^([a-z]{2}-\d+)/i.test(lowerQuery) ? 2 : 1;
 
-  const searchRes = search(db, {
+  const searchRes = search(idx.db, {
     term: trimmed,
     properties: [
       "scheme_code",
@@ -179,7 +284,7 @@ export function searchSchemesCatalog(
     ],
     tolerance,
     threshold: 0.4,
-    limit: schemes.length,
+    limit: Math.max(schemes.length, idx.indexedSignatures.size),
     boost: {
       scheme_code: 4,
       name_en: 3.2,
@@ -195,7 +300,7 @@ export function searchSchemesCatalog(
   const ranked: Scheme[] = [];
   const seen = new Set<string>();
 
-  // 1. Exact scheme_code or title substring matches float to the very top
+  // 1. Exact scheme_code or id matches float to the very top
   for (const scheme of baseFiltered) {
     if (
       scheme.scheme_code?.toLowerCase() === lowerQuery ||
@@ -206,20 +311,20 @@ export function searchSchemesCatalog(
     }
   }
 
-  // 2. Orama BM25 + typo-tolerant matches
+  // 2. Orama BM25 + typo-tolerant matches scoped to current active scheme list
   if (!(searchRes instanceof Promise)) {
     for (const hit of searchRes.hits) {
       const docId = String(hit.document.id);
-      if (seen.has(docId)) continue;
-      const scheme = schemeById.get(docId);
-      if (scheme && matchesStateAndCategory(scheme, selectedState, selectedCategory)) {
+      if (seen.has(docId) || !allowedIds.has(docId)) continue;
+      const scheme = idx.schemeById.get(docId);
+      if (scheme) {
         ranked.push(scheme);
         seen.add(docId);
       }
     }
   }
 
-  // 3. Deterministic substring catch-all (covers partial codes like "DL-0" and compound Devanagari phrases)
+  // 3. Deterministic substring catch-all
   for (const scheme of baseFiltered) {
     if (!seen.has(scheme.id) && matchesExactSubstring(scheme, lowerQuery)) {
       ranked.push(scheme);

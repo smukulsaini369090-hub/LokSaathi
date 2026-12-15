@@ -29,6 +29,7 @@ import {
   type PermissionKey,
 } from "@/lib/preferences";
 import { prewarmTTS } from "@/lib/tts";
+import { TOTAL_SCHEMES } from "@/lib/catalog-meta";
 
 interface PermissionsPreferencesPanelProps {
   compact?: boolean;
@@ -80,7 +81,7 @@ const CAPABILITIES: CapabilitySpec[] = [
     descHi: "सहेजी योजनाएं बिना इंटरनेट देखने और नियम बोलकर सुनने के लिए।",
     descEn: "Saves offline guides on your phone and enables read-aloud audio.",
     fallbackNoteHi: "ऑफ़लाइन न चुनने पर भी सारी योजनाएं ऑनलाइन उपलब्ध रहेंगी।",
-    fallbackNoteEn: "All 519 schemes remain browsable online if skipped.",
+    fallbackNoteEn: `All ${TOTAL_SCHEMES} schemes remain browsable online if skipped.`,
   },
 ];
 

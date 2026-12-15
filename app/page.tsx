@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Search, FileText, Bookmark, Mic, Sparkles, Volume2, Square, ArrowRight, ShieldCheck } from "lucide-react";
 import { useLanguage } from "@/components/LanguageContext";
 import { useSpeechSynthesis } from "@/hooks/useSpeechSynthesis";
+import { formatStatesList } from "@/lib/catalog-meta";
 
 export default function HomePage() {
   const { language } = useLanguage();
@@ -37,8 +38,8 @@ export default function HomePage() {
 
           <p className="text-blue-100 text-sm leading-relaxed mb-4">
             {language === "hi"
-              ? "केंद्र सरकार, उत्तर प्रदेश, हरियाणा, पंजाब और दिल्ली की सत्यापित योजनाओं की सही जानकारी।"
-              : "Verified schemes from Central Government, Uttar Pradesh, Haryana, Punjab, and Delhi."}
+              ? `${formatStatesList("hi")} की सत्यापित योजनाओं की सही जानकारी।`
+              : `Verified schemes from ${formatStatesList("en")}.`}
           </p>
 
           <button

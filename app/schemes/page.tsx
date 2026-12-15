@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { VoiceInterview } from "@/components/VoiceInterview";
 import { SchemeCard } from "@/components/SchemeCard";
+import { StatePicker } from "@/components/StatePicker";
 import { useLanguage } from "@/components/LanguageContext";
 import {
   Sparkles,
@@ -11,14 +12,10 @@ import {
   AlertTriangle,
   ArrowRight,
   Search,
-  Filter,
   Layers,
   Bot,
-  ExternalLink,
-  Share2,
-  Calendar,
-  ShieldCheck,
   CheckCircle2,
+  ShieldCheck,
   ChevronDown,
   ChevronUp,
   XCircle,
@@ -27,7 +24,11 @@ import Link from "next/link";
 import type { UserProfile, SchemeMatch } from "@/lib/scheme-matcher";
 import type { Scheme } from "@/lib/scheme-types";
 import { detectSchemeRedirect } from "@/lib/scheme-redirects";
-import { searchSchemesCatalog } from "@/lib/scheme-search";
+import {
+  searchSchemesCatalog,
+  warmSearchIndex,
+  type JurisdictionFilterScope,
+} from "@/lib/scheme-search";
 import {
   categorizeSchemesIntoTiers,
   selectAdaptiveNextQuestion,
@@ -35,10 +36,22 @@ import {
 } from "@/lib/adaptive-questioner";
 import { parseSchemeVerifyReply } from "@/lib/scheme-verifier";
 import {
+  getCitizenProfile,
   saveCitizenProfile,
   subscribeCitizenProfile,
   mergeUserProfileData,
 } from "@/lib/citizen-profile-store";
+import {
+  loadClientManifest,
+  loadClientJurisdictionPack,
+  resolveLookupTarget,
+} from "@/lib/client-packs";
+import {
+  STATE_JURISDICTION_IDS,
+  getJurisdictionDisplayName,
+} from "@/lib/jurisdictions";
+import { TOTAL_SCHEMES } from "@/lib/catalog-meta";
+import { getStoredPreferences, savePreferenceUpdate } from "@/lib/preferences";
 
 export default function SchemesPage() {
   const { language } = useLanguage();
@@ -51,59 +64,224 @@ export default function SchemesPage() {
   const [showBlockedTier, setShowBlockedTier] = useState(false);
   const [excludedAdaptiveFields, setExcludedAdaptiveFields] = useState<string[]>([]);
 
-  // Direct Catalog state
-  const [allSchemes, setAllSchemes] = useState<Scheme[]>([]);
+  // Direct Catalog state (pack-backed; loads Central + Selected State by default)
+  const [schemesByJurisdiction, setSchemesByJurisdiction] = useState<Record<string, Scheme[]>>({});
+  const [loadedJurisdictions, setLoadedJurisdictions] = useState<string[]>([]);
+  const [loadingJurisdictions, setLoadingJurisdictions] = useState<string[]>([]);
+  const [failedJurisdictions, setFailedJurisdictions] = useState<string[]>([]);
+  const [allStatesProgress, setAllStatesProgress] = useState<{
+    completed: number;
+    total: number;
+  } | null>(null);
+  const [totalCatalogCount, setTotalCatalogCount] = useState<number>(TOTAL_SCHEMES);
+
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedState, setSelectedState] = useState<string>("all");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [selectedState, setSelectedState] = useState<string>("central");
+  const [jurisdictionScope, setJurisdictionScope] =
+    useState<JurisdictionFilterScope>("state_plus_central");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [visibleCount, setVisibleCount] = useState(24);
-  const [isLoadingCatalog, setIsLoadingCatalog] = useState(false);
-  const catalogFetchPromiseRef = useRef<Promise<Scheme[]> | null>(null);
 
+  const schemesByJurRef = useRef<Record<string, Scheme[]>>({});
+  const inFlightPackRef = useRef<Map<string, Promise<Scheme[]>>>(new Map());
+  const catalogInitializedRef = useRef(false);
+
+  const allSchemes = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: Scheme[] = [];
+    for (const list of Object.values(schemesByJurisdiction)) {
+      for (const s of list) {
+        if (!s?.id || seen.has(s.id)) continue;
+        seen.add(s.id);
+        combined.push(s);
+      }
+    }
+    return combined;
+  }, [schemesByJurisdiction]);
+
+  const isLoadingCatalog = loadingJurisdictions.length > 0 && allSchemes.length === 0;
+
+  // Hydrate user's preferred state post-mount (zero SSR hydration mismatch)
+  useEffect(() => {
+    const storedProfile = getCitizenProfile();
+    const prefs = getStoredPreferences();
+    const preferred = storedProfile.state || prefs.preferred_jurisdiction;
+    if (preferred && STATE_JURISDICTION_IDS.includes(preferred.toLowerCase())) {
+      setSelectedState(preferred.toLowerCase());
+      setJurisdictionScope("state_plus_central");
+    }
+  }, []);
+
+  // Reset pagination on filter/search change
   useEffect(() => {
     setVisibleCount(24);
-  }, [selectedState, selectedCategory, searchQuery]);
+  }, [selectedState, jurisdictionScope, selectedCategory, debouncedQuery]);
+
+  // ~150ms search input debounce (instant clear when empty)
+  useEffect(() => {
+    if (!searchQuery.trim()) {
+      setDebouncedQuery("");
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  // Async Orama index warm-up across idle chunks (deduplicated & non-blocking)
+  useEffect(() => {
+    if (allSchemes.length === 0) return;
+    const controller = new AbortController();
+    void warmSearchIndex(allSchemes, controller.signal);
+    return () => controller.abort();
+  }, [allSchemes]);
 
   const matchedRedirect = useMemo(() => {
     if (!searchQuery.trim()) return null;
     return detectSchemeRedirect(searchQuery);
   }, [searchQuery]);
 
-  const ensureCatalogSchemes = useCallback(async (): Promise<Scheme[]> => {
-    if (allSchemes.length > 0) return allSchemes;
-    if (catalogFetchPromiseRef.current) return catalogFetchPromiseRef.current;
+  const loadSingleJurisdiction = useCallback(async (jur: string): Promise<Scheme[]> => {
+    const clean = jur.trim().toLowerCase();
+    if (!clean) return [];
 
-    const promise = (async () => {
-      setIsLoadingCatalog(true);
+    const existing = schemesByJurRef.current[clean];
+    if (existing) return existing;
+
+    const inflight = inFlightPackRef.current.get(clean);
+    if (inflight) return inflight;
+
+    const p = (async () => {
+      setLoadingJurisdictions((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+      setFailedJurisdictions((prev) => prev.filter((item) => item !== clean));
       try {
-        const res = await fetch("/api/schemes");
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data.schemes)) {
-            setAllSchemes(data.schemes);
-            return data.schemes as Scheme[];
-          }
-        }
+        const list = await loadClientJurisdictionPack(clean);
+        schemesByJurRef.current = { ...schemesByJurRef.current, [clean]: list };
+        setSchemesByJurisdiction(schemesByJurRef.current);
+        setLoadedJurisdictions((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+        return list;
       } catch (err) {
-        console.error("Failed to load catalog schemes:", err);
+        console.warn(`Failed to load pack for ${clean}:`, err);
+        setFailedJurisdictions((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+        return [];
       } finally {
-        setIsLoadingCatalog(false);
-        catalogFetchPromiseRef.current = null;
+        setLoadingJurisdictions((prev) => prev.filter((item) => item !== clean));
+        inFlightPackRef.current.delete(clean);
       }
-      return [];
     })();
 
-    catalogFetchPromiseRef.current = promise;
-    return promise;
-  }, [allSchemes]);
+    inFlightPackRef.current.set(clean, p);
+    return p;
+  }, []);
 
-  // Lazy-load 519-scheme catalog payload ONLY when user opens Catalog tab or ?verify= deep check
+  const ensureCatalogSchemes = useCallback(
+    async (targetState?: string): Promise<Scheme[]> => {
+      // Refresh manifest total count non-blockingly when available
+      void loadClientManifest()
+        .then((m) => {
+          if (typeof m.totalSchemes === "number" && m.totalSchemes > 0) {
+            setTotalCatalogCount(m.totalSchemes);
+          }
+        })
+        .catch(() => {});
+
+      const requested = (targetState || selectedState || "central").trim().toLowerCase();
+
+      if (requested === "all") {
+        const allJurs = Array.from(new Set(["central", ...STATE_JURISDICTION_IDS]));
+        const pending = allJurs.filter((j) => !schemesByJurRef.current[j]);
+        if (pending.length > 0) {
+          setAllStatesProgress({ completed: 0, total: pending.length });
+          let completed = 0;
+          const queue = [...pending];
+          const runWorker = async () => {
+            while (queue.length > 0) {
+              const nextJur = queue.shift();
+              if (!nextJur) break;
+              await loadSingleJurisdiction(nextJur);
+              completed += 1;
+              setAllStatesProgress({ completed, total: pending.length });
+            }
+          };
+          // Cap concurrency strictly at <= 2 for budget 2G/3G devices
+          await Promise.all([runWorker(), runWorker()]);
+          setAllStatesProgress(null);
+        }
+      } else if (requested === "other" || requested === "central") {
+        await loadSingleJurisdiction("central");
+      } else if (STATE_JURISDICTION_IDS.includes(requested)) {
+        // Load selected state + central together cleanly (max 2 requests)
+        await Promise.all([loadSingleJurisdiction(requested), loadSingleJurisdiction("central")]);
+      } else {
+        await loadSingleJurisdiction("central");
+      }
+
+      const seen = new Set<string>();
+      const out: Scheme[] = [];
+      for (const list of Object.values(schemesByJurRef.current)) {
+        for (const item of list) {
+          if (!item?.id || seen.has(item.id)) continue;
+          seen.add(item.id);
+          out.push(item);
+        }
+      }
+      return out;
+    },
+    [loadSingleJurisdiction, selectedState]
+  );
+
+  // Lazy-load ONLY Central + Selected State when user opens Catalog tab (0 eager load on Assistant mount)
   useEffect(() => {
-    if (activeTab === "catalog" && allSchemes.length === 0) {
-      void ensureCatalogSchemes();
+    if (activeTab === "catalog" && !catalogInitializedRef.current) {
+      catalogInitializedRef.current = true;
+      void ensureCatalogSchemes(selectedState);
     }
-  }, [activeTab, allSchemes.length, ensureCatalogSchemes]);
+  }, [activeTab, ensureCatalogSchemes, selectedState]);
 
+  const hydrateVerifySchemeFromApiFallback = useCallback(
+    async (schemeIdOrCode: string): Promise<void> => {
+      const cleanKey = schemeIdOrCode.trim().toLowerCase();
+      if (!cleanKey) return;
+      const alreadyLoaded = Object.values(schemesByJurRef.current)
+        .flat()
+        .some(
+          (s) =>
+            s.id.toLowerCase() === cleanKey ||
+            (s.scheme_code && s.scheme_code.toLowerCase() === cleanKey)
+        );
+      if (alreadyLoaded) return;
+
+      try {
+        const res = await fetch(`/api/schemes?id=${encodeURIComponent(schemeIdOrCode)}`);
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          const list: Scheme[] = Array.isArray(data?.schemes)
+            ? data.schemes
+            : data?.scheme?.id
+            ? [data.scheme]
+            : [];
+          if (list.length > 0) {
+            const nextMap = { ...schemesByJurRef.current };
+            for (const s of list) {
+              const j = (s.jurisdiction || s.state || "central").toLowerCase();
+              nextMap[j] = nextMap[j]
+                ? [...nextMap[j].filter((x) => x.id !== s.id), s]
+                : [s];
+            }
+            schemesByJurRef.current = nextMap;
+            setSchemesByJurisdiction(nextMap);
+          }
+        }
+      } catch {
+        // Ignore network errors cleanly
+      }
+    },
+    []
+  );
+
+  // Handle ?verify= deep check using ultra-slim lookup-slugs so we only fetch 1 target pack + central
   useEffect(() => {
     if (typeof window === "undefined") return;
     const verifyParam = new URLSearchParams(window.location.search).get("verify")?.trim();
@@ -111,9 +289,24 @@ export default function SchemesPage() {
       setVerifySchemeId(verifyParam);
       setActiveTab("assistant");
       setMatches(null);
-      void ensureCatalogSchemes();
+      void (async () => {
+        try {
+          const target = await resolveLookupTarget(verifyParam);
+          if (target?.j) {
+            await ensureCatalogSchemes(target.j);
+            return;
+          }
+          const redirectHit = detectSchemeRedirect(verifyParam);
+          if (redirectHit?.jurisdiction) {
+            await ensureCatalogSchemes(redirectHit.jurisdiction);
+            return;
+          }
+        } catch {}
+        await ensureCatalogSchemes();
+        await hydrateVerifySchemeFromApiFallback(verifyParam);
+      })();
     }
-  }, [ensureCatalogSchemes]);
+  }, [ensureCatalogSchemes, hydrateVerifySchemeFromApiFallback]);
 
   // Live-sync profile changes from EligibilityChecker / other tabs into Tiered Results
   useEffect(() => {
@@ -125,12 +318,39 @@ export default function SchemesPage() {
     });
   }, []);
 
+  const handleSelectCatalogState = useCallback(
+    (stateId: string) => {
+      const clean = stateId.toLowerCase();
+      setSelectedState(clean);
+      if (clean === "central" || clean === "other") {
+        setJurisdictionScope("central_only");
+      } else if (clean === "all") {
+        setJurisdictionScope("all");
+      } else {
+        setJurisdictionScope("state_plus_central");
+        savePreferenceUpdate({ preferred_jurisdiction: clean });
+      }
+      void ensureCatalogSchemes(clean);
+    },
+    [ensureCatalogSchemes, hydrateVerifySchemeFromApiFallback]
+  );
+
   const handleStartDeepVerify = useCallback(
     (schemeId: string) => {
       setVerifySchemeId(schemeId);
       setActiveTab("assistant");
       setMatches(null);
-      void ensureCatalogSchemes();
+      void (async () => {
+        try {
+          const target = await resolveLookupTarget(schemeId);
+          if (target?.j) {
+            await ensureCatalogSchemes(target.j);
+            return;
+          }
+        } catch {}
+        await ensureCatalogSchemes();
+        await hydrateVerifySchemeFromApiFallback(schemeId);
+      })();
       if (typeof window !== "undefined" && window.history?.pushState) {
         try {
           window.history.pushState(
@@ -145,7 +365,7 @@ export default function SchemesPage() {
         } catch {}
       }
     },
-    [ensureCatalogSchemes]
+    [ensureCatalogSchemes, hydrateVerifySchemeFromApiFallback]
   );
 
   const handleExitDeepVerify = useCallback(() => {
@@ -197,6 +417,7 @@ export default function SchemesPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const handlePopState = (e: PopStateEvent) => {
+      if (e.state?.loksaathiStatePicker) return;
       const view = e.state?.loksaathiSchemesView;
       const urlVerify = new URLSearchParams(window.location.search).get("verify")?.trim();
       if (view === "deep_verify" || urlVerify) {
@@ -258,10 +479,46 @@ export default function SchemesPage() {
     );
   };
 
-  // Client-side instant bilingual Orama search & filtering (0 API Calls)
+  const isConcreteStateSelected = STATE_JURISDICTION_IDS.includes(selectedState);
+
+  const effectiveScope: JurisdictionFilterScope =
+    selectedState === "all"
+      ? "all"
+      : isConcreteStateSelected
+      ? jurisdictionScope
+      : "central_only";
+
+  // Client-side synchronous Orama search & jurisdiction/category filtering
   const filteredSchemes = useMemo(() => {
-    return searchSchemesCatalog(allSchemes, searchQuery, selectedState, selectedCategory);
-  }, [allSchemes, selectedState, selectedCategory, searchQuery]);
+    return searchSchemesCatalog(
+      allSchemes,
+      debouncedQuery,
+      selectedState,
+      selectedCategory,
+      effectiveScope
+    );
+  }, [allSchemes, debouncedQuery, selectedState, selectedCategory, effectiveScope]);
+
+  const requiredJurisdictionsForView = useMemo(() => {
+    if (selectedState === "all") {
+      return ["central", ...STATE_JURISDICTION_IDS];
+    }
+    if (!isConcreteStateSelected || effectiveScope === "central_only") {
+      return ["central"];
+    }
+    if (effectiveScope === "state_only") {
+      return [selectedState];
+    }
+    return [selectedState, "central"];
+  }, [selectedState, isConcreteStateSelected, effectiveScope]);
+
+  const unloadedRequiredJurisdictions = useMemo(() => {
+    return requiredJurisdictionsForView.filter((j) => !loadedJurisdictions.includes(j));
+  }, [requiredJurisdictionsForView, loadedJurisdictions]);
+
+  const isRequiredViewLoading = requiredJurisdictionsForView.some((j) =>
+    loadingJurisdictions.includes(j)
+  );
 
   return (
     <div className="py-4">
@@ -271,7 +528,7 @@ export default function SchemesPage() {
           <button
             type="button"
             onClick={() => handleSelectTab("assistant")}
-            className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 ${
+            className={`min-h-[44px] flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === "assistant"
                 ? "bg-white text-blue-700 shadow-sm"
                 : "text-gray-600 hover:text-gray-900"
@@ -288,7 +545,7 @@ export default function SchemesPage() {
           <button
             type="button"
             onClick={() => handleSelectTab("catalog")}
-            className={`flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 ${
+            className={`min-h-[44px] flex-1 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === "catalog"
                 ? "bg-white text-blue-700 shadow-sm"
                 : "text-gray-600 hover:text-gray-900"
@@ -322,11 +579,11 @@ export default function SchemesPage() {
                 <p className="text-xs text-gray-500 mt-0.5">
                   {matches && tieredResults
                     ? language === "hi"
-                      ? `519 → ${
+                      ? `${totalCatalogCount} → ${
                           tieredResults.readyToVerify.length +
                           tieredResults.needsDeepCheck.length
                         } उपयुक्त योजनाएं (${tieredResults.readyToVerify.length} उच्च संभावना, ${tieredResults.needsDeepCheck.length} जाँच शेष)`
-                      : `519 → ${
+                      : `${totalCatalogCount} → ${
                           tieredResults.readyToVerify.length +
                           tieredResults.needsDeepCheck.length
                         } matching schemes (${tieredResults.readyToVerify.length} ready, ${tieredResults.needsDeepCheck.length} to check)`
@@ -344,7 +601,7 @@ export default function SchemesPage() {
                 <button
                   type="button"
                   onClick={handleReset}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200 transition-colors cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>{language === "hi" ? "दोबारा जांचें" : "Start Over"}</span>
@@ -362,6 +619,7 @@ export default function SchemesPage() {
               verifySchemeId={verifySchemeId}
               onExitDeepVerify={handleExitDeepVerify}
               onSwitchVerifyScheme={handleStartDeepVerify}
+              totalSchemesCount={totalCatalogCount}
             />
           )}
 
@@ -558,7 +816,7 @@ export default function SchemesPage() {
         </>
       )}
 
-      {/* Mode 2: Direct Search & Filter Catalog (Zero-Cost, 0 API Calls) */}
+      {/* Mode 2: Direct Search & Filter Catalog (Pack-Backed, Zero Eager All-State Bloat) */}
       {activeTab === "catalog" && (
         <div className="px-4 space-y-4">
           {/* Search Box */}
@@ -573,50 +831,122 @@ export default function SchemesPage() {
                   ? "योजना का नाम खोजें (जैसे: किसान, राशन, पेंशन, साइकिल)..."
                   : "Search schemes by name or keyword (e.g. Kisan, Ration, Pension)..."
               }
-              className="w-full pl-10 pr-4 py-3 bg-white border border-gray-200 rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm"
+              className="w-full pl-10 pr-10 py-3 bg-white border border-gray-200 rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm min-h-[48px]"
             />
             {searchQuery && (
               <button
                 type="button"
+                aria-label={language === "hi" ? "खोज साफ़ करें" : "Clear search"}
                 onClick={() => setSearchQuery("")}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400 hover:text-gray-700"
+                className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-500 hover:text-gray-800 cursor-pointer"
               >
                 ✕
               </button>
             )}
           </div>
 
-          {/* State Filter Chips */}
-          <div>
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-              {language === "hi" ? "राज्य चुनें:" : "Filter by State:"}
+          {/* Shared Accessible State Picker */}
+          <div className="space-y-2">
+            <p
+              id="catalog-state-label"
+              className="text-xs font-bold text-gray-500 uppercase tracking-wider"
+            >
+              {language === "hi" ? "राज्य चुनें:" : "Select State:"}
             </p>
-            <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+            <StatePicker
+              language={language}
+              selectedState={selectedState}
+              onSelectState={(stateId) => handleSelectCatalogState(stateId)}
+              otherOrCentralId="central"
+              includeOtherOrCentral={true}
+              includeAllStatesOption={true}
+              showAllStatesModalButton={true}
+              ariaLabelledBy="catalog-state-label"
+              testId="catalog-state-picker"
+            />
+          </div>
+
+          {/* Selected State + Central Scope Pills */}
+          {isConcreteStateSelected && (
+            <div
+              role="group"
+              aria-label={language === "hi" ? "योजना दायरा फ़िल्टर" : "Jurisdiction Scope Filter"}
+              className="flex flex-wrap gap-2"
+            >
               {[
-                { id: "all", hi: "सभी राज्य / केंद्र", en: "All States / Central" },
-                { id: "central", hi: "🇮🇳 केंद्र सरकार", en: "Central Govt" },
-                { id: "punjab", hi: "🌾 पंजाब", en: "Punjab" },
-                { id: "up", hi: "🏛️ उत्तर प्रदेश", en: "Uttar Pradesh" },
-                { id: "delhi", hi: "🏛️ दिल्ली (NCR)", en: "Delhi" },
-                { id: "haryana", hi: "🏛️ हरियाणा", en: "Haryana" },
-              ].map((item) => (
+                {
+                  id: "state_plus_central" as const,
+                  hi: `${getJurisdictionDisplayName(selectedState, "hi")} + केंद्र`,
+                  en: `${getJurisdictionDisplayName(selectedState, "en")} + Central`,
+                },
+                {
+                  id: "state_only" as const,
+                  hi: `केवल ${getJurisdictionDisplayName(selectedState, "hi")}`,
+                  en: `${getJurisdictionDisplayName(selectedState, "en")} Only`,
+                },
+                {
+                  id: "central_only" as const,
+                  hi: "केवल केंद्र",
+                  en: "Central Only",
+                },
+              ].map((pill) => (
                 <button
-                  key={item.id}
+                  key={pill.id}
                   type="button"
-                  onClick={() => setSelectedState(item.id)}
-                  className={`text-xs font-semibold px-3 py-1.5 rounded-full shrink-0 transition-all ${
-                    selectedState === item.id
-                      ? "bg-blue-600 text-white shadow-sm"
-                      : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                  aria-pressed={jurisdictionScope === pill.id}
+                  onClick={() => setJurisdictionScope(pill.id)}
+                  className={`min-h-[44px] px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                    jurisdictionScope === pill.id
+                      ? "bg-indigo-600 text-white shadow-xs"
+                      : "bg-indigo-50 text-indigo-900 border border-indigo-200 hover:bg-indigo-100"
                   }`}
                 >
-                  {language === "hi" ? item.hi : item.en}
+                  {language === "hi" ? pill.hi : pill.en}
                 </button>
               ))}
             </div>
-          </div>
+          )}
 
-          {/* Category Filter Chips (All 12 Master Index Categories) */}
+          {/* Progressive All-States Loading Progress + Per-State Retry Badges */}
+          {(allStatesProgress || failedJurisdictions.length > 0) && (
+            <div className="space-y-2">
+              {allStatesProgress && (
+                <div
+                  aria-live="polite"
+                  className="px-3.5 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-xs font-semibold text-blue-900 flex items-center gap-2"
+                >
+                  <Sparkles className="w-4 h-4 animate-spin text-blue-600 shrink-0" />
+                  <span>
+                    {language === "hi"
+                      ? `सभी राज्यों के डेटा पैक लोड हो रहे हैं (${allStatesProgress.completed}/${allStatesProgress.total})...`
+                      : `Loading state scheme packs (${allStatesProgress.completed}/${allStatesProgress.total})...`}
+                  </span>
+                </div>
+              )}
+
+              {failedJurisdictions.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {failedJurisdictions.map((jur) => (
+                    <button
+                      key={jur}
+                      type="button"
+                      onClick={() => void loadSingleJurisdiction(jur)}
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-xs font-bold text-amber-950 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>
+                        {language === "hi"
+                          ? `${getJurisdictionDisplayName(jur, "hi")} लोड नहीं हुआ — फिर कोशिश करें`
+                          : `${getJurisdictionDisplayName(jur, "en")} failed — Retry`}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Category Filter Chips */}
           <div>
             <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
               {language === "hi" ? "श्रेणी चुनें (12 वर्ग):" : "Filter by Category (12 Sectors):"}
@@ -641,7 +971,7 @@ export default function SchemesPage() {
                   key={item.id}
                   type="button"
                   onClick={() => setSelectedCategory(item.id)}
-                  className={`text-xs font-semibold px-3 py-1.5 rounded-full shrink-0 transition-all ${
+                  className={`min-h-[44px] text-xs font-semibold px-3.5 py-1.5 rounded-full shrink-0 transition-all cursor-pointer ${
                     selectedCategory === item.id
                       ? "bg-emerald-600 text-white shadow-sm"
                       : "bg-gray-100 text-gray-700 hover:bg-gray-200"
@@ -675,16 +1005,18 @@ export default function SchemesPage() {
                 <div className="flex flex-wrap gap-2 pl-7">
                   {matchedRedirect.replacement_codes.map((code) => {
                     const rep = allSchemes.find((s) => s.scheme_code === code);
-                    if (!rep) return null;
+                    const hrefSlug = rep ? rep.id : code;
                     return (
                       <Link
-                        key={rep.id}
-                        href={`/schemes/${rep.id}`}
+                        key={code}
+                        href={`/schemes/${hrefSlug}`}
                         prefetch={false}
-                        className="inline-flex items-center gap-1.5 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-xl px-3 py-1.5 text-xs font-bold shadow-2xs transition-colors"
+                        className="min-h-[44px] inline-flex items-center gap-1.5 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 rounded-xl px-3 py-1.5 text-xs font-bold shadow-2xs transition-colors"
                       >
                         <span className="font-mono text-[11px] text-blue-800">{code}</span>
-                        <span>{language === "hi" ? rep.name.hi : rep.name.en}</span>
+                        <span>
+                          {rep ? (language === "hi" ? rep.name.hi : rep.name.en) : code}
+                        </span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </Link>
                     );
@@ -698,20 +1030,20 @@ export default function SchemesPage() {
           <div className="flex items-center justify-between text-xs text-gray-500 pt-1">
             <span aria-live="polite">
               {language === "hi"
-                ? `कुल ${allSchemes.length} में से ${filteredSchemes.length} योजनाएं मिलीं (${Math.min(visibleCount, filteredSchemes.length)} प्रदर्शित)`
-                : `Showing ${Math.min(visibleCount, filteredSchemes.length)} of ${filteredSchemes.length} matched (${allSchemes.length} total)`}
+                ? `लोड की गई ${allSchemes.length} (कुल ${totalCatalogCount}) में से ${filteredSchemes.length} योजनाएं मिलीं (${Math.min(visibleCount, filteredSchemes.length)} प्रदर्शित)`
+                : `Showing ${Math.min(visibleCount, filteredSchemes.length)} of ${filteredSchemes.length} matched (${allSchemes.length} loaded of ${totalCatalogCount})`}
             </span>
-            {(selectedState !== "all" ||
+            {(selectedState !== "central" ||
               selectedCategory !== "all" ||
               searchQuery) && (
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedState("all");
+                  handleSelectCatalogState("central");
                   setSelectedCategory("all");
                   setSearchQuery("");
                 }}
-                className="text-blue-600 font-semibold hover:underline"
+                className="min-h-[44px] inline-flex items-center px-2 text-blue-600 font-semibold hover:underline cursor-pointer"
               >
                 {language === "hi" ? "फ़िल्टर हटाएं" : "Clear Filters"}
               </button>
@@ -719,12 +1051,37 @@ export default function SchemesPage() {
           </div>
 
           {/* Catalog Cards List */}
-          {isLoadingCatalog ? (
+          {isLoadingCatalog || (filteredSchemes.length === 0 && isRequiredViewLoading) ? (
             <div className="py-12 text-center text-gray-500">
               <Sparkles className="w-8 h-8 animate-spin mx-auto text-blue-600 mb-2" />
               <p className="text-sm">
                 {language === "hi" ? "योजनाएं लोड हो रही हैं..." : "Loading schemes..."}
               </p>
+            </div>
+          ) : filteredSchemes.length === 0 && unloadedRequiredJurisdictions.length > 0 ? (
+            <div className="bg-amber-50 rounded-3xl p-7 text-center border border-amber-200 space-y-3">
+              <AlertCircle className="w-10 h-10 text-amber-600 mx-auto" />
+              <p className="text-sm font-bold text-amber-950">
+                {language === "hi"
+                  ? `${unloadedRequiredJurisdictions
+                      .map((j) => getJurisdictionDisplayName(j, "hi"))
+                      .join(", ")} का पैक अभी लोड नहीं है`
+                  : `${unloadedRequiredJurisdictions
+                      .map((j) => getJurisdictionDisplayName(j, "en"))
+                      .join(", ")} scheme pack is not loaded yet`}
+              </p>
+              <button
+                type="button"
+                onClick={() => void ensureCatalogSchemes(selectedState)}
+                className="min-h-[48px] inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold px-5 py-2.5 rounded-2xl shadow-xs cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                <span>
+                  {language === "hi"
+                    ? `${getJurisdictionDisplayName(unloadedRequiredJurisdictions[0], "hi")} की योजनाएं लोड करें`
+                    : `Tap to Load ${getJurisdictionDisplayName(unloadedRequiredJurisdictions[0], "en")} Pack`}
+                </span>
+              </button>
             </div>
           ) : filteredSchemes.length === 0 ? (
             <div className="bg-white rounded-3xl p-8 text-center border border-gray-200">
@@ -737,27 +1094,30 @@ export default function SchemesPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedState("all");
+                  handleSelectCatalogState("all");
                   setSelectedCategory("all");
                   setSearchQuery("");
                 }}
-                className="mt-3 text-xs font-semibold text-blue-600 underline"
+                className="min-h-[44px] mt-3 px-4 text-xs font-semibold text-blue-600 underline cursor-pointer"
               >
-                {language === "hi" ? "सभी योजनाएं देखें" : "View all schemes"}
+                {language === "hi" ? "सभी राज्य और योजनाएं देखें" : "Load & view all schemes"}
               </button>
             </div>
           ) : (
             <div className="space-y-4">
               {filteredSchemes.slice(0, visibleCount).map((scheme) => {
+                const matchJur = (scheme.jurisdiction || scheme.state || "central").toLowerCase();
                 const fakeMatch: SchemeMatch = {
                   scheme,
                   match_confidence: "high",
-                  match_reason_hi: scheme.state
-                    ? `${scheme.state.toUpperCase()} राज्य के नागरिकों के लिए उपलब्ध`
-                    : "अखिल भारतीय / केंद्र सरकार की कल्याणकारी योजना",
-                  match_reason_en: scheme.state
-                    ? `Available for citizens of ${scheme.state.toUpperCase()}`
-                    : "Pan-India Central Welfare Scheme",
+                  match_reason_hi:
+                    matchJur !== "central"
+                      ? `${getJurisdictionDisplayName(matchJur, "hi")} के नागरिकों के लिए उपलब्ध`
+                      : "अखिल भारतीय / केंद्र सरकार की कल्याणकारी योजना",
+                  match_reason_en:
+                    matchJur !== "central"
+                      ? `Available for citizens of ${getJurisdictionDisplayName(matchJur, "en")}`
+                      : "Pan-India Central Welfare Scheme",
                   missing_fields: [],
                 };
                 return (
@@ -775,7 +1135,7 @@ export default function SchemesPage() {
                   <button
                     type="button"
                     onClick={() => setVisibleCount((prev) => prev + 24)}
-                    className="inline-flex items-center gap-2 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 font-bold text-xs sm:text-sm px-6 py-3 rounded-2xl shadow-xs transition-colors"
+                    className="min-h-[48px] inline-flex items-center gap-2 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 font-bold text-xs sm:text-sm px-6 py-3 rounded-2xl shadow-xs transition-colors cursor-pointer"
                   >
                     <span>
                       {language === "hi"

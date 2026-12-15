@@ -313,6 +313,22 @@ export function buildSchemePacks({
     "utf-8"
   );
 
+  // 4. Emit compact build-time catalog metadata (~250 B) for zero-hardcode UI/legal copy
+  const stateCount = (jurisdictionsData.jurisdictions || []).filter(
+    (j) => j.kind === "state"
+  ).length;
+  const catalogMeta = {
+    version: 1,
+    totalSchemes: schemes.length,
+    stateCount,
+    byJurisdiction: jurisdictionCounts,
+  };
+  writeFileSync(
+    join(rootDir, "data/catalog-meta.json"),
+    JSON.stringify(catalogMeta, null, 2) + "\n",
+    "utf-8"
+  );
+
   if (!quiet) {
     console.log(`Built scheme packs for ${schemes.length} schemes:`);
     for (const [jur, info] of Object.entries(clientPacksMeta)) {

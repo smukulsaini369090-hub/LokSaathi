@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { loadAllSchemes, findSchemeByIdOrCode } from "@/lib/schemes-loader";
+import { TOTAL_SCHEMES } from "@/lib/catalog-meta";
 import {
   SCHEME_REDIRECTS,
   detectSchemeRedirect,
@@ -13,8 +14,9 @@ import { NextRequest } from "next/server";
 describe("Discontinued, Merged & Fake Scheme Redirect Registry", () => {
   const allSchemes = loadAllSchemes();
 
-  it("loads all 519 unique schemes with valid replacement targets for every redirect rule", () => {
-    expect(allSchemes.length).toBe(519);
+  it("loads all indexed unique schemes with valid replacement targets for every redirect rule", () => {
+    expect(allSchemes.length).toBeGreaterThanOrEqual(519);
+    expect(allSchemes.length).toBe(TOTAL_SCHEMES);
     expect(SCHEME_REDIRECTS.length).toBeGreaterThanOrEqual(25);
 
     for (const rule of SCHEME_REDIRECTS) {

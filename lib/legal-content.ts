@@ -3,6 +3,7 @@
  * and DPDP Act 2023 Privacy Transparency Content for LokSaathi.
  * Written in plain, respectful, everyday language for Indian citizens.
  */
+import { TOTAL_SCHEMES, formatStatesList } from "@/lib/catalog-meta";
 
 export interface LegalSection {
   id: string;
@@ -38,8 +39,8 @@ export const TERMS_CONTENT: Record<
         id: "non-affiliation",
         title: "1. स्वतंत्र नागरिक सहायता मंच (कोई सरकारी वेबसाइट नहीं)",
         points: [
-          "लोकसाथी (LokSaathi) आम नागरिकों की मदद के लिए बनाया गया एक स्वतंत्र डिजिटल सहायक उपकरण है। यह भारत सरकार या किसी राज्य सरकार (दिल्ली, हरियाणा, उत्तर प्रदेश, पंजाब) का आधिकारिक विभाग या पोर्टल नहीं है।",
-          "सभी 519 योजनाएं और नियम आधिकारिक सरकारी पोर्टलों (.gov.in / .nic.in) तथा गजट अधिसूचनाओं से संकलित किए गए हैं।",
+          `लोकसाथी (LokSaathi) आम नागरिकों की मदद के लिए बनाया गया एक स्वतंत्र डिजिटल सहायक उपकरण है। यह भारत सरकार या किसी राज्य सरकार (${formatStatesList("hi", false)}) का आधिकारिक विभाग या पोर्टल नहीं है।`,
+          `सभी ${TOTAL_SCHEMES} योजनाएं और नियम आधिकारिक सरकारी पोर्टलों (.gov.in / .nic.in) तथा गजट अधिसूचनाओं से संकलित किए गए हैं।`,
           "आवेदन करने से पहले कृपया हमेशा संबंधित आधिकारिक सरकारी वेबसाइट या नजदीकी CFC / अंत्योदय सरल केंद्र / जन सेवा केंद्र / सेवा केंद्र (CSC) पर अंतिम शर्तें व आवेदन तिथि सत्यापित करें।",
         ],
       },
@@ -89,8 +90,8 @@ export const TERMS_CONTENT: Record<
         id: "non-affiliation",
         title: "1. Independent Civic Platform (Non-Government Affiliation)",
         points: [
-          "LokSaathi is an independent, non-profit-minded citizen-assistive tool. It is NOT an official portal or department of the Government of India or the State Governments of Delhi, Haryana, Uttar Pradesh, or Punjab.",
-          "All 519 indexed welfare schemes and rules are compiled from public official portals (.gov.in / .nic.in) and government notifications.",
+          `LokSaathi is an independent, non-profit-minded citizen-assistive tool. It is NOT an official portal or department of the Government of India or the State Governments of ${formatStatesList("en", false)}.`,
+          `All ${TOTAL_SCHEMES} indexed welfare schemes and rules are compiled from public official portals (.gov.in / .nic.in) and government notifications.`,
           "Before submitting any application, always verify the latest circular, active window, and portal link on the official government site or authorized center (CFC, Antyodaya Saral Kendra, Jan Seva Kendra, Sewa Kendra, or CSC).",
         ],
       },
@@ -162,7 +163,7 @@ export const PRIVACY_CONTENT: Record<
         title: "1. कोई सर्वर डेटाबेस या अकाउंट नहीं (Zero Personal Database)",
         points: [
           "लोकसाथी आपसे कभी नाम, लॉगिन पासवर्ड, आधार नंबर, पैन, राशन कार्ड या बैंक खाता नंबर नहीं मांगता और न ही किसी सर्वर डेटाबेस में सेव करता है।",
-          "519 योजनाओं की खोज और पात्रता मिलान मुख्य रूप से आपके डिवाइस और हमारे नियम-इंजन पर बिना ट्रैकिंग कुकीज़ के चलता है।",
+          `${TOTAL_SCHEMES} योजनाओं की खोज और पात्रता मिलान मुख्य रूप से आपके डिवाइस और हमारे नियम-इंजन पर बिना ट्रैकिंग कुकीज़ के चलता है।`,
         ],
       },
       {
@@ -215,7 +216,7 @@ export const PRIVACY_CONTENT: Record<
         title: "1. Zero Login & Zero Central Citizen Database",
         points: [
           "LokSaathi does not require user accounts, passwords, or Aadhaar login, and stores zero personal profiles on any server database.",
-          "Direct 519-scheme discovery and deterministic eligibility audits run without ad trackers or behavioral profiling.",
+          `Direct ${TOTAL_SCHEMES}-scheme discovery and deterministic eligibility audits run without ad trackers or behavioral profiling.`,
         ],
       },
       {

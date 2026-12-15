@@ -245,9 +245,11 @@ describe("Phase 1 & 3: Multi-Turn Progressive Intake State Machine & Production 
 
     expect(screen.getByText(/प्रोफ़ाइल प्रगति|Profile Progress/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /नया शुरू करें|Start Fresh|Reset/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /दिल्ली \(NCT\)/i })).toBeInTheDocument();
 
-    const ncrChip = screen.getByRole("button", { name: /दिल्ली.*NCR|Delhi.*NCR/i });
-    fireEvent.click(ncrChip);
+    const textInput = screen.getByPlaceholderText(/यहाँ टाइप करें|type here/i);
+    fireEvent.change(textInput, { target: { value: "Delhi NCR" } });
+    fireEvent.submit(textInput.closest("form")!);
 
     await waitFor(() => {
       expect(mockFetch).toHaveBeenCalledTimes(1);

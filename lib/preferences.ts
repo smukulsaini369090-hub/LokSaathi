@@ -157,7 +157,7 @@ export async function eraseAllLocalUserData(): Promise<void> {
       const keysToDelete: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k.startsWith("loksaathi_receipt_ack_")) {
+        if (k && k.startsWith("loksaathi_")) {
           keysToDelete.push(k);
         }
       }

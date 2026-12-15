@@ -92,7 +92,8 @@ describe("Terms, Privacy, Footer, Error Boundaries, and PWA/SEO Infrastructure",
     }
   });
 
-  it("Footer renders links to /terms, /privacy, /help, Permissions trigger, and 519-scheme note without duplicating shields", async () => {
+  it("Footer renders links to /terms, /privacy, /help, Permissions trigger, and dynamic catalog count without duplicating shields", async () => {
+    const { TOTAL_SCHEMES } = await import("@/lib/catalog-meta");
     const { Footer } = await import("@/components/Footer");
     render(
       <LanguageProvider>
@@ -104,7 +105,7 @@ describe("Terms, Privacy, Footer, Error Boundaries, and PWA/SEO Infrastructure",
     expect(screen.getByRole("link", { name: /गोपनीयता|Privacy/i })).toHaveAttribute("href", "/privacy");
     expect(screen.getByRole("link", { name: /मदद|Help/i })).toHaveAttribute("href", "/help");
     expect(screen.getByRole("button", { name: /अनुमतियाँ|Permissions/i })).toBeInTheDocument();
-    expect(document.body.textContent).toContain("519");
+    expect(document.body.textContent).toContain(String(TOTAL_SCHEMES));
   });
 
   it("route error.tsx and 404 not-found.tsx render calmly in hi/en without leaking stacks or internal paths", async () => {
@@ -170,7 +171,8 @@ describe("Terms, Privacy, Footer, Error Boundaries, and PWA/SEO Infrastructure",
     expect(screen.getByRole("link", { name: /होम|Home/i })).toHaveAttribute("href", "/");
   });
 
-  it("robots.ts and sitemap.ts expose verified routes & 519 schemes with zero dev or /api path leaks", async () => {
+  it("robots.ts and sitemap.ts expose verified routes & dynamic scheme count with zero dev or /api path leaks", async () => {
+    const { TOTAL_SCHEMES } = await import("@/lib/catalog-meta");
     const robots = (await import("@/app/robots")).default;
     const sitemap = (await import("@/app/sitemap")).default;
 
@@ -185,7 +187,7 @@ describe("Terms, Privacy, Footer, Error Boundaries, and PWA/SEO Infrastructure",
     expect(urls).toContain("https://lok-saathi.vercel.app/schemes");
     expect(urls).toContain("https://lok-saathi.vercel.app/terms");
     expect(urls).toContain("https://lok-saathi.vercel.app/privacy");
-    expect(urls.filter((u) => u.includes("/schemes/")).length).toBe(519);
+    expect(urls.filter((u) => u.includes("/schemes/")).length).toBe(TOTAL_SCHEMES);
     expect(urls.some((u) => u.includes("/api/") || u.includes("/offline"))).toBe(false);
   });
 });

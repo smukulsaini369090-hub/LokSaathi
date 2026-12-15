@@ -3,7 +3,11 @@ import { join } from "path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const capturedSerwistOpts: any[] = [];
+const capturedInstallListeners: Array<(event: any) => void> = [];
 
+class MockCacheFirst {
+  constructor(public opts: any = {}) {}
+}
 class MockNetworkOnly {
   constructor(public opts: any = {}) {}
 }
@@ -22,6 +26,7 @@ class MockSerwist {
 
 vi.mock("serwist", () => ({
   Serwist: MockSerwist,
+  CacheFirst: MockCacheFirst,
   NetworkFirst: MockNetworkFirst,
   NetworkOnly: MockNetworkOnly,
   ExpirationPlugin: MockExpirationPlugin,
@@ -34,10 +39,13 @@ vi.mock("@serwist/next/worker", () => ({
 describe("PWA Service Worker Build Config & Runtime Caching Rules (app/sw.ts)", () => {
   beforeEach(() => {
     capturedSerwistOpts.length = 0;
+    capturedInstallListeners.length = 0;
     vi.resetModules();
     (globalThis as any).self = {
       __SW_MANIFEST: [],
-      addEventListener: vi.fn(),
+      addEventListener: vi.fn((event: string, cb: (e: any) => void) => {
+        if (event === "install") capturedInstallListeners.push(cb);
+      }),
     };
   });
 
@@ -53,22 +61,36 @@ describe("PWA Service Worker Build Config & Runtime Caching Rules (app/sw.ts)", 
     expect(csp).not.toContain("'unsafe-eval'");
   });
 
-  it("never caches private POST/API endpoints and enforces <=4s timeout on 2G navigation & catalog fetches", async () => {
+  it("places explicit /packs/ (maxEntries 48) and /api/schemes (maxEntries 24) rules BEFORE defaultCache without localStorage usage", async () => {
+    const swSrc = readFileSync(join(process.cwd(), "app/sw.ts"), "utf-8");
+    expect(swSrc).not.toContain("localStorage");
+
     await import("@/app/sw");
     expect(capturedSerwistOpts.length).toBe(1);
     const config = capturedSerwistOpts[0];
 
-    const findMatchingRule = (urlStr: string, method = "GET", headers: Record<string, string> = {}, mode: RequestMode = "cors", destination: RequestDestination = "") => {
+    const findMatchingRuleIndex = (
+      urlStr: string,
+      method = "GET",
+      headers: Record<string, string> = {},
+      mode: RequestMode = "cors",
+      destination: RequestDestination = ""
+    ) => {
       const url = new URL(urlStr);
       const req = new Request(urlStr, { method, headers });
       Object.defineProperty(req, "mode", { value: mode });
       Object.defineProperty(req, "destination", { value: destination });
-      return config.runtimeCaching.find((entry: any) =>
+      return config.runtimeCaching.findIndex((entry: any) =>
         typeof entry.matcher === "function"
           ? entry.matcher({ url, request: req, sameOrigin: url.origin === "https://loksaathi.test" })
           : entry.matcher.test(urlStr)
       );
     };
+
+    const defaultIdx = config.runtimeCaching.findIndex(
+      (r: any) => r.handler?.opts?.cacheName === "default-mock"
+    );
+    expect(defaultIdx).toBeGreaterThan(0);
 
     // Private API routes MUST match NetworkOnly (never cached)
     for (const privPath of [
@@ -78,19 +100,104 @@ describe("PWA Service Worker Build Config & Runtime Caching Rules (app/sw.ts)", 
       "https://loksaathi.test/api/scheme-match",
       "https://loksaathi.test/api/health",
     ]) {
-      const rule = findMatchingRule(privPath, "POST");
-      expect(rule).toBeDefined();
-      expect(rule.handler).toBeInstanceOf(MockNetworkOnly);
+      const idx = findMatchingRuleIndex(privPath, "POST");
+      expect(idx).toBeGreaterThanOrEqual(0);
+      expect(idx).toBeLessThan(defaultIdx);
+      expect(config.runtimeCaching[idx].handler).toBeInstanceOf(MockNetworkOnly);
     }
 
-    // Navigation & /api/schemes MUST use NetworkFirst with 3-4s timeout
-    const navRule = findMatchingRule("https://loksaathi.test/schemes", "GET", {}, "navigate", "document");
-    expect(navRule?.handler).toBeInstanceOf(MockNetworkFirst);
-    expect(navRule?.handler.opts.networkTimeoutSeconds).toBeLessThanOrEqual(4);
-    expect(navRule?.handler.opts.networkTimeoutSeconds).toBeGreaterThanOrEqual(2);
+    // /packs/manifest.json MUST precede defaultCache with NetworkFirst (<=4s timeout)
+    const manifestIdx = findMatchingRuleIndex("https://loksaathi.test/packs/manifest.json", "GET");
+    expect(manifestIdx).toBeGreaterThanOrEqual(0);
+    expect(manifestIdx).toBeLessThan(defaultIdx);
+    expect(config.runtimeCaching[manifestIdx].handler).toBeInstanceOf(MockNetworkFirst);
+    expect(config.runtimeCaching[manifestIdx].handler.opts.networkTimeoutSeconds).toBeLessThanOrEqual(4);
 
-    const catalogRule = findMatchingRule("https://loksaathi.test/api/schemes", "GET");
-    expect(catalogRule?.handler).toBeInstanceOf(MockNetworkFirst);
-    expect(catalogRule?.handler.opts.networkTimeoutSeconds).toBeLessThanOrEqual(4);
+    // Hashed /packs/*.json MUST precede defaultCache with CacheFirst & maxEntries=48
+    const packIdx = findMatchingRuleIndex("https://loksaathi.test/packs/central.355ab54d.json", "GET");
+    expect(packIdx).toBeGreaterThanOrEqual(0);
+    expect(packIdx).toBeLessThan(defaultIdx);
+    const packRule = config.runtimeCaching[packIdx];
+    expect(packRule.handler).toBeInstanceOf(MockCacheFirst);
+    expect(packRule.handler.opts.plugins[0].opts.maxEntries).toBe(48);
+
+    // /api/schemes MUST precede defaultCache with NetworkFirst (<=4s) & maxEntries=24
+    const catalogIdx = findMatchingRuleIndex("https://loksaathi.test/api/schemes", "GET");
+    expect(catalogIdx).toBeGreaterThanOrEqual(0);
+    expect(catalogIdx).toBeLessThan(defaultIdx);
+    const catalogRule = config.runtimeCaching[catalogIdx];
+    expect(catalogRule.handler).toBeInstanceOf(MockNetworkFirst);
+    expect(catalogRule.handler.opts.networkTimeoutSeconds).toBeLessThanOrEqual(4);
+    expect(catalogRule.handler.opts.plugins[0].opts.maxEntries).toBe(24);
+
+    // Navigation MUST use NetworkFirst with <=4s timeout
+    const navIdx = findMatchingRuleIndex("https://loksaathi.test/schemes", "GET", {}, "navigate", "document");
+    expect(navIdx).toBeLessThan(defaultIdx);
+    expect(config.runtimeCaching[navIdx].handler).toBeInstanceOf(MockNetworkFirst);
+    expect(config.runtimeCaching[navIdx].handler.opts.networkTimeoutSeconds).toBeLessThanOrEqual(4);
+  });
+
+  it("install handler warms pages + ONLY manifest.json and central pack (never /api/schemes)", async () => {
+    const addedUrls: string[] = [];
+    const putUrls: string[] = [];
+
+    (globalThis as any).caches = {
+      open: vi.fn(async () => ({
+        addAll: vi.fn(async (urls: string[]) => {
+          addedUrls.push(...urls);
+        }),
+        add: vi.fn(async (url: string) => {
+          addedUrls.push(url);
+        }),
+        put: vi.fn(async (url: string) => {
+          putUrls.push(url);
+        }),
+      })),
+    };
+    global.fetch = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url) === "/packs/manifest.json") {
+        return new Response(
+          JSON.stringify({ packs: { central: { file: "central.aaaa1111.json" }, delhi: { file: "delhi.bbbb2222.json" } } }),
+          { status: 200 }
+        );
+      }
+      return new Response("Not Found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    await import("@/app/sw");
+    expect(capturedInstallListeners.length).toBe(1);
+
+    let pendingPromise: Promise<unknown> | undefined;
+    capturedInstallListeners[0]({
+      waitUntil: (p: Promise<unknown>) => {
+        pendingPromise = p;
+      },
+    });
+    await pendingPromise;
+
+    expect(putUrls).toEqual(["/packs/manifest.json"]);
+    expect(addedUrls).toContain("/packs/central.aaaa1111.json");
+    expect(addedUrls).not.toContain("/packs/delhi.bbbb2222.json");
+    expect(addedUrls).not.toContain("/api/schemes");
+  });
+
+  it("filters all /packs/* entries out of Serwist __SW_MANIFEST so unchosen state packs are never precached eagerly", async () => {
+    (globalThis as any).self.__SW_MANIFEST = [
+      { url: "/_next/static/chunks/main.js", revision: "1" },
+      { url: "/packs/manifest.json", revision: "2" },
+      { url: "/packs/central.355ab54d.json", revision: "3" },
+      { url: "/packs/delhi.c4c9ebd8.json", revision: "4" },
+      { url: "/packs/up.159db290.json", revision: "5" },
+      "/packs/lookup-slugs.157ef738.json",
+    ];
+
+    await import("@/app/sw");
+    expect(capturedSerwistOpts.length).toBe(1);
+    const urls = capturedSerwistOpts[0].precacheEntries.map((e: any) =>
+      typeof e === "string" ? e : e.url
+    );
+    expect(urls).toContain("/_next/static/chunks/main.js");
+    expect(urls).toContain("/offline");
+    expect(urls.some((u: string) => u.includes("/packs/"))).toBe(false);
   });
 });

@@ -2,6 +2,8 @@ import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, statSync, existsSync } from "fs";
 import { join } from "path";
 import type { Scheme, SchemeCategory, SchemeJurisdiction } from "@/lib/scheme-types";
+import { TOTAL_SCHEMES, BY_JURISDICTION_COUNTS } from "@/lib/catalog-meta";
+import { ALL_JURISDICTION_IDS } from "@/lib/jurisdictions";
 import { translateDocumentName } from "@/lib/document-guides";
 
 const REQUIRED_FIELDS: (keyof Scheme)[] = [
@@ -42,13 +44,7 @@ const VALID_CATEGORIES = new Set<SchemeCategory>([
   "Sports, Legal & Niche",
 ]);
 
-const VALID_JURISDICTIONS = new Set<SchemeJurisdiction>([
-  "delhi",
-  "haryana",
-  "up",
-  "punjab",
-  "central",
-]);
+const VALID_JURISDICTIONS = new Set<SchemeJurisdiction>(ALL_JURISDICTION_IDS);
 
 function getAllSchemeFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -65,7 +61,7 @@ function getAllSchemeFiles(dir: string): string[] {
   return files;
 }
 
-describe("Scheme JSON schema & 519-scheme catalog validation", () => {
+describe("Scheme JSON schema & catalog validation", () => {
   const baseDir = join(process.cwd(), "data/schemes");
   const files = getAllSchemeFiles(baseDir);
   const schemes: Array<{ file: string; data: Scheme }> = files.map((file) => ({
@@ -73,18 +69,15 @@ describe("Scheme JSON schema & 519-scheme catalog validation", () => {
     data: JSON.parse(readFileSync(file, "utf-8")) as Scheme,
   }));
 
-  it("ingests exact 519 unique active scheme files with zero duplicates", () => {
-    expect(schemes.length).toBe(519);
+  it("ingests exact catalog-meta scheme files with zero duplicates and jurisdiction parity", () => {
+    expect(schemes.length).toBeGreaterThanOrEqual(519);
+    expect(schemes.length).toBe(TOTAL_SCHEMES);
 
     const ids = new Set<string>();
     const codes = new Set<string>();
-    const byJurisdiction: Record<string, number> = {
-      delhi: 0,
-      haryana: 0,
-      up: 0,
-      punjab: 0,
-      central: 0,
-    };
+    const byJurisdiction: Record<string, number> = Object.fromEntries(
+      ALL_JURISDICTION_IDS.map((j) => [j, 0])
+    );
 
     for (const { file, data } of schemes) {
       expect(ids.has(data.id), `Duplicate id ${data.id} in ${file}`).toBe(false);
@@ -98,16 +91,10 @@ describe("Scheme JSON schema & 519-scheme catalog validation", () => {
       byJurisdiction[data.jurisdiction!]++;
     }
 
-    expect(byJurisdiction).toEqual({
-      delhi: 95,
-      haryana: 119,
-      up: 112,
-      punjab: 90,
-      central: 103,
-    });
+    expect(byJurisdiction).toEqual(BY_JURISDICTION_COUNTS);
   });
 
-  it("validates all required fields, 12 categories, bilingual titles, anti-dalal rules, and HTTPS URLs across all 519 schemes", () => {
+  it("validates all required fields, 12 categories, bilingual titles, anti-dalal rules, and HTTPS URLs across all indexed schemes", () => {
     let verifyLatestCount = 0;
 
     for (const { file, data } of schemes) {

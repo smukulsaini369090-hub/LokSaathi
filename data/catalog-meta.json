@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "totalSchemes": 519,
+  "stateCount": 4,
+  "byJurisdiction": {
+    "delhi": 95,
+    "haryana": 119,
+    "up": 112,
+    "punjab": 90,
+    "central": 103
+  }
+}

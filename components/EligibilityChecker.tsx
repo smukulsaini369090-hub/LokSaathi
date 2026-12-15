@@ -19,8 +19,12 @@ import {
   Clock,
   ShieldCheck,
   Building,
+  UserCheck,
+  RefreshCw,
 } from "lucide-react";
 import { useLanguage } from "@/components/LanguageContext";
+import { StatePicker } from "@/components/StatePicker";
+import { getJurisdictionDisplayName } from "@/lib/jurisdictions";
 import { useSpeechSynthesis } from "@/hooks/useSpeechSynthesis";
 import { ensureSafeHttpUrl } from "@/lib/anti-dalal";
 import { translateDocumentName } from "@/lib/document-labels";
@@ -69,6 +73,7 @@ export function EligibilityChecker({
   });
 
   const [isEditing, setIsEditing] = useState(false);
+  const [confirmCscSwitch, setConfirmCscSwitch] = useState(false);
   const [expandedDocGuide, setExpandedDocGuide] = useState<string | null>(null);
   const [readyDocs, setReadyDocs] = useState<Record<string, boolean>>({});
 
@@ -125,6 +130,14 @@ export function EligibilityChecker({
       setProfile({});
       setIsEditing(true);
     }
+  };
+
+  const handleSwitchCitizenConfirmed = () => {
+    clearStoredUserProfile();
+    setProfile({});
+    setConfirmCscSwitch(false);
+    setIsEditing(true);
+    if (onProfileUpdate) onProfileUpdate({});
   };
 
   const toggleDocCheck = (docName: string) => {
@@ -275,6 +288,60 @@ export function EligibilityChecker({
         </div>
       </div>
 
+      {/* CSC / Jan Seva Kendra Volunteer Safety Banner (SSR-safe via profile state) */}
+      {!isProfileEmpty && (
+        <div
+          data-testid="csc-active-citizen-banner"
+          className="px-4 py-3 rounded-2xl bg-indigo-50/80 border border-indigo-200 flex flex-wrap items-center justify-between gap-2.5"
+        >
+          <div className="flex items-center gap-2 text-xs text-indigo-950 font-semibold min-w-0">
+            <UserCheck className="w-4 h-4 text-indigo-700 shrink-0" />
+            <span className="truncate">
+              {language === "hi" ? "सक्रिय नागरिक: " : "Active Citizen: "}
+              <strong>
+                {profile.state
+                  ? getJurisdictionDisplayName(profile.state, language)
+                  : language === "hi"
+                  ? "प्रोफ़ाइल सक्रिय"
+                  : "Profile Loaded"}
+                {profile.age ? ` • ${profile.age} ${language === "hi" ? "वर्ष" : "yrs"}` : ""}
+              </strong>
+            </span>
+          </div>
+
+          {confirmCscSwitch ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleSwitchCitizenConfirmed}
+                className="min-h-[44px] px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+              >
+                {language === "hi" ? "हाँ, नया नागरिक शुरू करें" : "Confirm: Start New Citizen"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmCscSwitch(false)}
+                className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                {language === "hi" ? "रद्द करें" : "Cancel"}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              data-testid="csc-switch-citizen-btn"
+              onClick={() => setConfirmCscSwitch(true)}
+              className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white hover:bg-indigo-100 border border-indigo-300 text-indigo-900 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>
+                {language === "hi" ? "नया नागरिक / प्रोफ़ाइल बदलें" : "Switch Citizen / New Profile"}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Interactive Mini-Form (Collapsible or Shown when needed) */}
       {isEditing && (
         <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 animate-in fade-in duration-200">
@@ -299,33 +366,21 @@ export function EligibilityChecker({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* State Picker */}
+            {/* Shared Accessible State Picker */}
             <div>
               <p id="elig-state-label" className="block text-xs font-bold text-slate-700 mb-1.5">
                 {language === "hi" ? "1. निवास राज्य (State)" : "1. Residence State"}
               </p>
-              <div role="group" aria-labelledby="elig-state-label" className="flex flex-wrap gap-1.5">
-                {[
-                  { id: "punjab", name: language === "hi" ? "पंजाब" : "Punjab" },
-                  { id: "up", name: language === "hi" ? "उत्तर प्रदेश" : "UP" },
-                  { id: "delhi", name: language === "hi" ? "दिल्ली" : "Delhi" },
-                  { id: "haryana", name: language === "hi" ? "हरियाणा" : "Haryana" },
-                  { id: "other", name: language === "hi" ? "अन्य राज्य" : "Other" },
-                ].map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => handleFieldChange("state", s.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all min-h-[44px] flex items-center justify-center ${
-                      profile.state === s.id
-                        ? "bg-blue-600 text-white shadow-xs"
-                        : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100"
-                    }`}
-                  >
-                    {s.name}
-                  </button>
-                ))}
-              </div>
+              <StatePicker
+                language={language}
+                selectedState={profile.state}
+                onSelectState={(stateId) => handleFieldChange("state", stateId)}
+                otherOrCentralId="other"
+                includeOtherOrCentral={true}
+                showAllStatesModalButton={true}
+                ariaLabelledBy="elig-state-label"
+                testId="eligibility-state-picker"
+              />
             </div>
 
             {/* Gender Picker */}

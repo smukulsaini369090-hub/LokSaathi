@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { useLanguage } from "@/components/LanguageContext";
 import { ShieldCheck } from "lucide-react";
+import { TOTAL_SCHEMES, formatJurisdictionCountsLine } from "@/lib/catalog-meta";
 
 export function Footer() {
   const { language } = useLanguage();
@@ -58,8 +59,8 @@ export function Footer() {
 
       <p className="text-[11px] leading-relaxed text-gray-600 max-w-lg mx-auto">
         {language === "hi"
-          ? "लोकसाथी (LokSaathi) एक स्वतंत्र, निःशुल्क नागरिक सहायता मंच है। यह भारत सरकार या किसी भी राज्य सरकार का आधिकारिक विभाग या वेबसाइट नहीं है। सभी 519 योजना विवरण (दिल्ली 95 • हरियाणा 119 • यूपी 112 • पंजाब 90 • केंद्र 103) आधिकारिक सरकारी पोर्टलों (.gov.in) से सत्यापित हैं।"
-          : "LokSaathi is an independent, free citizen-assistive platform and is not an official central or state government agency. All 519 indexed schemes (Delhi 95, Haryana 119, UP 112, Punjab 90, Central 103) are compiled from official government portals (.gov.in)."}
+          ? `लोकसाथी (LokSaathi) एक स्वतंत्र, निःशुल्क नागरिक सहायता मंच है। यह भारत सरकार या किसी भी राज्य सरकार का आधिकारिक विभाग या वेबसाइट नहीं है। सभी ${TOTAL_SCHEMES} योजना विवरण (${formatJurisdictionCountsLine("hi")}) आधिकारिक सरकारी पोर्टलों (.gov.in) से सत्यापित हैं।`
+          : `LokSaathi is an independent, free citizen-assistive platform and is not an official central or state government agency. All ${TOTAL_SCHEMES} indexed schemes (${formatJurisdictionCountsLine("en")}) are compiled from official government portals (.gov.in).`}
       </p>
 
       <p className="text-[11px] text-gray-500 pt-1">

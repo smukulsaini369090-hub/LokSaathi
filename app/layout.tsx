@@ -5,6 +5,7 @@ import { Header, BottomNav } from "@/components/Navigation";
 import { Footer } from "@/components/Footer";
 import { PWAInstallBanner } from "@/components/PWAInstallBanner";
 import { OnboardingGuide } from "@/components/OnboardingGuide";
+import { TOTAL_SCHEMES, formatStatesList } from "@/lib/catalog-meta";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://lok-saathi.vercel.app";
 
@@ -30,7 +31,7 @@ export const metadata: Metadata = {
     siteName: "LokSaathi (लोकसाथी)",
     title: "LokSaathi — अपनी भाषा में जानें सरकारी योजनाएं और पात्रता",
     description:
-      "केंद्र, दिल्ली, हरियाणा, यूपी और पंजाब की 519 सत्यापित सरकारी योजनाओं की जांच, दलाल-मुक्त शुल्क जानकारी और दस्तावेज़ सहायता — 100% निःशुल्क।",
+      `${formatStatesList("hi")} की ${TOTAL_SCHEMES} सत्यापित सरकारी योजनाओं की जांच, दलाल-मुक्त शुल्क जानकारी और दस्तावेज़ सहायता — 100% निःशुल्क।`,
     images: [
       {
         url: "/icons/icon-512.png",

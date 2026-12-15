@@ -75,25 +75,28 @@ test.describe("LokSaathi PWA Navigation & Core Flows", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/schemes");
     const catalogTab = page.getByRole("button", { name: /सभी योजनाएं|All Schemes/i });
-    const schemesResponsePromise = page.waitForResponse(
-      (res) => res.url().includes("/api/schemes") && res.status() === 200
+    const manifestResponsePromise = page.waitForResponse(
+      (res) => res.url().includes("/packs/manifest.json") && res.status() === 200
+    );
+    const centralPackPromise = page.waitForResponse(
+      (res) => /\/packs\/central\.[a-f0-9]{8}\.json$/i.test(res.url()) && res.status() === 200
     );
     await catalogTab.click();
-    await schemesResponsePromise;
+    await Promise.all([manifestResponsePromise, centralPackPromise]);
     await expect(page.getByPlaceholder(/योजना का नाम खोजें|Search schemes/i)).toBeVisible();
-    await expect(page.getByText(/519/).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/योजनाएं मिलीं|matched/i).first()).toBeVisible({ timeout: 10000 });
 
     const mobileOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth
     );
     expect(mobileOverflow).toBe(false);
 
-    // Switch browser context offline and verify typo-tolerant Orama search continues locally
+    // Switch browser context offline and verify debounced Orama search continues locally
     isOfflinePhase = true;
     await context.setOffline(true);
     const searchInput = page.getByPlaceholder(/योजना का नाम खोजें|Search schemes/i);
     await searchInput.fill("kishan");
-    await expect(page.getByText(/पीएम-किसान|PM-KISAN/i).first()).toBeVisible();
+    await expect(page.getByText(/पीएम-किसान|PM-KISAN/i).first()).toBeVisible({ timeout: 5000 });
 
     await page.setViewportSize({ width: 1440, height: 900 });
     const desktopOverflow = await page.evaluate(
