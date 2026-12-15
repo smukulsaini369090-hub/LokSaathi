@@ -15,8 +15,12 @@ import {
   ArrowRight,
   Clock,
   AlertTriangle,
+  X,
+  Check,
+  Loader2,
+  Zap,
 } from "lucide-react";
-import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
+import { useVoiceRecorder, type VoiceRecordingResult } from "@/hooks/useVoiceRecorder";
 import { useSpeechSynthesis } from "@/hooks/useSpeechSynthesis";
 import { DeepVerifyHeaderCard } from "@/components/DeepVerifyHeaderCard";
 import { DeepVerdictCard } from "@/components/DeepVerdictCard";
@@ -65,21 +69,96 @@ interface Message {
   schemeRedirect?: SchemeRedirectEntry;
 }
 
-/**
- * Safely renders **bold** spans inside chat bubbles as <strong> elements without raw asterisks.
- */
-function renderFormattedChatText(text: string): React.ReactNode {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+function formatInlineBold(line: string, keyPrefix: string): React.ReactNode {
+  const parts = line.split(/(\*\*[^*]+\*\*)/g);
   return parts.map((part, idx) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
-        <strong key={idx} className="font-bold">
+        <strong key={`${keyPrefix}-${idx}`} className="font-bold">
           {part.slice(2, -2)}
         </strong>
       );
     }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
+    return <React.Fragment key={`${keyPrefix}-${idx}`}>{part}</React.Fragment>;
   });
+}
+
+/**
+ * Safely renders structured bullet lists (`• `, `- `, `* `) and **bold** spans
+ * inside chat bubbles without raw Markdown symbols.
+ */
+function renderFormattedChatText(text: string): React.ReactNode {
+  const lines = String(text || "").split(/\r?\n/);
+  const blocks: Array<{ type: "list"; items: string[] } | { type: "para"; lines: string[] }> = [];
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    const bulletMatch = trimmed.match(/^(?:•|-|\*)\s+(.+)$/);
+    if (bulletMatch) {
+      const last = blocks[blocks.length - 1];
+      if (last && last.type === "list") {
+        last.items.push(bulletMatch[1].trim());
+      } else {
+        blocks.push({ type: "list", items: [bulletMatch[1].trim()] });
+      }
+    } else if (trimmed) {
+      const last = blocks[blocks.length - 1];
+      if (last && last.type === "para") {
+        last.lines.push(rawLine);
+      } else {
+        blocks.push({ type: "para", lines: [rawLine] });
+      }
+    } else if (blocks.length > 0 && blocks[blocks.length - 1].type === "para") {
+      blocks.push({ type: "para", lines: [] });
+    }
+  }
+
+  const cleanBlocks = blocks.filter(
+    (b) => (b.type === "list" && b.items.length > 0) || (b.type === "para" && b.lines.length > 0)
+  );
+
+  if (cleanBlocks.length === 0) {
+    return formatInlineBold(text, "txt");
+  }
+
+  return (
+    <div className="space-y-2">
+      {cleanBlocks.map((block, bIdx) =>
+        block.type === "list" ? (
+          <ul key={`list-${bIdx}`} className="space-y-1.5 my-0.5">
+            {block.items.map((item, iIdx) => (
+              <li key={`li-${bIdx}-${iIdx}`} className="flex items-start gap-2 leading-relaxed">
+                <span aria-hidden="true" className="text-blue-600 font-black mt-0.5 select-none shrink-0">
+                  •
+                </span>
+                <span className="min-w-0 break-words">{formatInlineBold(item, `li-${bIdx}-${iIdx}`)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p key={`p-${bIdx}`} className="leading-relaxed whitespace-pre-line">
+            {formatInlineBold(block.lines.join("\n"), `p-${bIdx}`)}
+          </p>
+        )
+      )}
+    </div>
+  );
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("blob_read_failed"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function formatRecordingTimer(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds || 0));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
 interface VoiceInterviewProps {
@@ -250,22 +329,33 @@ export function VoiceInterview({
   ]);
   const [typedInput, setTypedInput] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [voiceAutoSend, setVoiceAutoSend] = useState(false);
   const [suggestedChips, setSuggestedChips] = useState<string[]>(() =>
     verifySchemeId ? [] : getDefaultChips(language)
   );
 
+  const autoStopHandlerRef = useRef<(res: VoiceRecordingResult) => void>(() => {});
   const { speak, stop, isPlaying } = useSpeechSynthesis();
   const {
     isRecording,
     transcript,
+    interimTranscript,
+    audioLevel,
+    durationSec,
     setTranscript,
     error: micError,
     startRecording,
     stopRecording,
-  } = useVoiceRecorder(language);
+    cancelRecording,
+  } = useVoiceRecorder(language, {
+    onAutoStop: (res) => autoStopHandlerRef.current(res),
+  });
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const inFlightRef = useRef(false);
+  const transcribingRef = useRef(false);
   const sessionVersionRef = useRef(0);
   const lastDeepInitKeyRef = useRef<string | null>(null);
   const isMountedRef = useRef(true);
@@ -564,27 +654,98 @@ export function VoiceInterview({
     );
   };
 
+  const processVoiceRecordingResult = async (result: VoiceRecordingResult | null | undefined) => {
+    if (!result || transcribingRef.current) return;
+    transcribingRef.current = true;
+    const draft = (result.transcript || "").trim();
+    const hasAudio = Boolean(result.audioBlob && result.audioBlob.size > 1000);
+    const isOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+
+    let finalTranscript = draft;
+
+    try {
+      // Gemini-app-grade accuracy: when audio is captured online, verify & refine speech via /api/voice-transcribe
+      if (hasAudio && result.audioBlob && isOnline && typeof fetch === "function") {
+        setIsTranscribing(true);
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 4200) : null;
+        try {
+          const audioDataUrl = await blobToDataUrl(result.audioBlob);
+          const storedKey = getStoredApiKey();
+          const res = await fetch("/api/voice-transcribe", {
+            method: "POST",
+            ...(controller ? { signal: controller.signal } : {}),
+            headers: {
+              "Content-Type": "application/json",
+              ...(storedKey ? { "x-gemini-api-key": storedKey } : {}),
+            },
+            body: JSON.stringify({
+              audio_base64: audioDataUrl,
+              mime_type: result.mimeType || result.audioBlob.type || "audio/wav",
+              language,
+              draft_transcript: draft,
+              ...(storedKey ? { user_api_key: storedKey } : {}),
+            }),
+          });
+          if (res.ok) {
+            const data = await res.json().catch(() => null);
+            if (typeof data?.transcript === "string" && data.transcript.trim()) {
+              finalTranscript = data.transcript.trim();
+            }
+          }
+        } catch {
+          // Fall back seamlessly to local Web Speech transcript draft
+        } finally {
+          if (timer) clearTimeout(timer);
+          if (isMountedRef.current) setIsTranscribing(false);
+        }
+      }
+
+      if (!isMountedRef.current) return;
+
+      if (finalTranscript) {
+        if (voiceAutoSend) {
+          void handleUserSubmit(finalTranscript);
+        } else {
+          setTypedInput((prev) => {
+            const existing = prev.trim();
+            return existing ? `${existing} ${finalTranscript}` : finalTranscript;
+          });
+          setTimeout(() => {
+            inputRef.current?.focus();
+          }, 20);
+        }
+        return;
+      }
+
+      if (hasAudio && result.audioBlob) {
+        void handleAudioSubmit(result.audioBlob, result.mimeType);
+        return;
+      }
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "model",
+          text:
+            language === "hi"
+              ? "• माइक बहुत जल्दी बंद हो गया या आवाज़ धीमी थी।\n• कृपया माइक दबाकर अपनी बात स्पष्ट बोलें।"
+              : "• Recording ended too quickly or was silent.\n• Please tap the mic and speak clearly.",
+        },
+      ]);
+    } finally {
+      transcribingRef.current = false;
+    }
+  };
+
+  autoStopHandlerRef.current = (res) => {
+    void processVoiceRecordingResult(res);
+  };
+
   const handleMicClick = async () => {
     if (isRecording) {
       const result = await stopRecording();
-      if (result) {
-        if (result.transcript && result.transcript.trim()) {
-          handleUserSubmit(result.transcript.trim());
-        } else if (result.audioBlob && result.audioBlob.size > 1000) {
-          handleAudioSubmit(result.audioBlob, result.mimeType);
-        } else {
-          setMessages((prev) => [
-            ...prev,
-            {
-              role: "model",
-              text:
-                language === "hi"
-                  ? "माइक बहुत जल्दी बंद हो गया। कृपया माइक दबाकर अपनी बात पूरी कहें।"
-                  : "Recording was too short. Please tap the mic and speak your sentence.",
-            },
-          ]);
-        }
-      }
+      await processVoiceRecordingResult(result);
     } else {
       stop();
       await startRecording();
@@ -592,7 +753,7 @@ export function VoiceInterview({
   };
 
   const cleanSpeechText = (text: string) => {
-    return text.replace(/[*#_~`]/g, "").replace(/\n+/g, " ").trim();
+    return text.replace(/[•*#_~`]/g, "").replace(/\n+/g, " ").trim();
   };
 
   const processProfileResponse = async (data: any, userQueryText?: string) => {
@@ -1406,13 +1567,126 @@ export function VoiceInterview({
         </div>
       )}
 
+      {/* Gemini-Style Live Voice Listening Sheet */}
+      {(isRecording || isTranscribing) && (
+        <div
+          data-testid="gemini-voice-sheet"
+          aria-live="polite"
+          className="mb-2.5 p-3.5 rounded-2xl bg-linear-to-r from-blue-50 via-indigo-50 to-sky-50 border border-blue-200 shadow-sm space-y-2.5 animate-in fade-in duration-200"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-0.5 h-6 px-2 rounded-full bg-white border border-blue-200 shadow-2xs">
+                {isTranscribing ? (
+                  <Loader2 className="w-4 h-4 text-blue-600 animate-spin" aria-hidden="true" />
+                ) : (
+                  [0.45, 0.75, 1.0, 0.85, 0.55].map((weight, idx) => {
+                    const barHeight = Math.round(
+                      6 + Math.max(0.12, audioLevel || 0.25) * 16 * weight
+                    );
+                    return (
+                      <span
+                        key={idx}
+                        className="w-1 rounded-full bg-blue-600 transition-all duration-75"
+                        style={{ height: `${barHeight}px` }}
+                      />
+                    );
+                  })
+                )}
+              </div>
+
+              <span className="text-xs font-extrabold text-blue-950">
+                {isTranscribing
+                  ? language === "hi"
+                    ? "आवाज़ को सटीक टेक्स्ट में बदला जा रहा है..."
+                    : "Converting speech cleanly to text..."
+                  : language === "hi"
+                  ? "सुन रहा हूँ... बोलिए"
+                  : "Listening... speak naturally"}
+              </span>
+
+              {isRecording && (
+                <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-bold tabular-nums">
+                  {formatRecordingTimer(durationSec || 0)}
+                </span>
+              )}
+            </div>
+
+            {isRecording && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => cancelRecording?.()}
+                  aria-label={language === "hi" ? "रद्द करें" : "Cancel"}
+                  className="min-h-[44px] px-3 py-1.5 rounded-xl bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 text-xs font-bold inline-flex items-center gap-1 transition-colors cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{language === "hi" ? "रद्द करें" : "Cancel"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleMicClick()}
+                  aria-label={language === "hi" ? "रोकें व बदलें" : "Stop & Convert"}
+                  className="min-h-[44px] px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-2xs transition-colors cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{language === "hi" ? "रोकें" : "Stop & Convert"}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="px-3 py-2 rounded-xl bg-white/85 border border-blue-100 text-xs sm:text-sm text-slate-800 min-h-[36px] flex items-center">
+            {interimTranscript || transcript ? (
+              <span className="font-medium leading-relaxed">{interimTranscript || transcript}</span>
+            ) : (
+              <span className="text-slate-400 italic">
+                {language === "hi"
+                  ? "उदाहरण: 'पीएम किसान के दस्तावेज़ बताओ' या 'मैं यूपी का किसान हूँ'..."
+                  : "Example: 'What documents are needed for PM-KISAN?' or 'How does offline mode work?'..."}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Voice Hero CTA Button + Typed Fallback Input */}
-      <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-md">
+      <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-md space-y-2">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600">
+          <span>
+            {language === "hi"
+              ? "कोई भी सवाल पूछें — जवाब साफ बुलेट पॉइंट्स में मिलेगा"
+              : "Ask anything about LokSaathi or schemes — crisp bullet answers"}
+          </span>
+          <button
+            type="button"
+            aria-pressed={voiceAutoSend}
+            aria-label={language === "hi" ? "ऑटो-भेजें" : "Auto-send"}
+            onClick={() => setVoiceAutoSend((prev) => !prev)}
+            className={`min-h-[44px] px-2.5 py-1 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0 ${
+              voiceAutoSend
+                ? "bg-blue-50 text-blue-800 border-blue-300"
+                : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+            }`}
+          >
+            <Zap className={`w-3 h-3 ${voiceAutoSend ? "text-blue-600" : "text-slate-400"}`} />
+            <span>
+              {language === "hi"
+                ? voiceAutoSend
+                  ? "ऑटो-भेजें: चालू"
+                  : "ऑटो-भेजें: बंद"
+                : voiceAutoSend
+                ? "Auto-send: On"
+                : "Auto-send: Off"}
+            </span>
+          </button>
+        </div>
+
         <div className="flex items-center gap-2.5 sm:gap-3">
           <button
             type="button"
             onClick={handleMicClick}
-            disabled={isProcessing}
+            disabled={isProcessing || isTranscribing}
             aria-label={
               isRecording
                 ? "माइक बंद करें (Stop mic)"
@@ -1435,15 +1709,20 @@ export function VoiceInterview({
             className="flex-1 flex flex-wrap items-center gap-2 min-w-0"
           >
             <input
+              ref={inputRef}
               type="text"
               value={typedInput}
               onChange={(e) => setTypedInput(e.target.value)}
-              disabled={isProcessing || isRecording}
+              disabled={isProcessing || isRecording || isTranscribing}
               placeholder={
                 isRecording
                   ? language === "hi"
                     ? "सुन रहा हूँ... बोलिए"
                     : "Listening... speak now"
+                  : isTranscribing
+                  ? language === "hi"
+                    ? "टेक्स्ट बन रहा है..."
+                    : "Transcribing voice..."
                   : language === "hi"
                   ? "यहाँ टाइप करें... (या माइक दबाकर बोलें)"
                   : "Type here... (or tap mic to speak)"
@@ -1452,7 +1731,7 @@ export function VoiceInterview({
             />
             <button
               type="submit"
-              disabled={!typedInput.trim() || isProcessing}
+              disabled={!typedInput.trim() || isProcessing || isTranscribing}
               aria-label="भेजें (Send message)"
               className="min-w-[44px] min-h-[44px] p-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-all cursor-pointer shrink-0 flex items-center justify-center"
             >

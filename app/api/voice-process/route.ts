@@ -10,6 +10,7 @@ import {
   loadSchemesForCitizenState,
 } from "@/lib/schemes-loader";
 import { runIntakeStateMachine } from "@/lib/intake-state-machine";
+import { buildCompactLlmGroundingContext } from "@/lib/chatbot-qa";
 import { isValidByokGeminiKeyFormat } from "@/lib/ai-providers";
 import {
   redactSecrets,
@@ -205,6 +206,7 @@ export async function POST(request: NextRequest) {
 
   let textToProcess = transcript;
   let llmResult: {
+    intent?: "intake" | "app_qa" | "scheme_qa" | "eligibility_check";
     profile_updates?: any;
     acknowledgment?: string;
     next_question?: string;
@@ -217,13 +219,19 @@ export async function POST(request: NextRequest) {
 
   try {
     if (transcript) {
+      const groundingContext = buildCompactLlmGroundingContext(
+        transcript,
+        allSchemes,
+        language
+      );
       llmResult = await extractUserProfile(
         transcript,
         history,
         language,
         customApiKey,
         userProfile,
-        request.signal
+        request.signal,
+        groundingContext
       );
     } else if (audioBase64) {
       const audioResult = await extractUserProfileFromAudio(
@@ -254,6 +262,7 @@ export async function POST(request: NextRequest) {
   const sanitizedLlmResult = llmResult
     ? {
         ...llmResult,
+        ...(llmResult.intent ? { intent: llmResult.intent } : {}),
         profile_updates: validateProfilePayload(llmResult.profile_updates),
         acknowledgment: llmResult.acknowledgment
           ? sanitizeLlmOutputText(llmResult.acknowledgment)
@@ -298,7 +307,7 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json({
     transcript: safeTranscriptOutput || (language === "hi" ? "आवाज संदेश" : "Voice input"),
-    intent: "scheme_query",
+    intent: stateOutput.intent || "scheme_query",
     extracted_profile_updates: validateProfilePayload(stateOutput.extracted_profile_updates),
     merged_profile: stateOutput.merged_profile,
     pending_fields: stateOutput.pending_fields,

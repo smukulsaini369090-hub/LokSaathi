@@ -140,4 +140,37 @@ describe("VoiceInterview Component", () => {
     const listenButtons = screen.getAllByRole("button", { name: /सुनें|Listen to audio/i });
     expect(listenButtons[0].className).toContain("min-h-[44px]");
   });
+
+  it("renders bullet-point Q&A replies cleanly as structured list items with zero raw markdown artifacts", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        intent: "app_qa",
+        transcript: "लोकसाथी क्या है और क्या यह फ्री है?",
+        extracted_profile_updates: {},
+        merged_profile: {},
+        pending_fields: ["state", "age", "gender", "occupation", "annual_income_inr", "category"],
+        needs_state_disambiguation: false,
+        potential_schemes_count: 519,
+        next_question:
+          "• **100% निःशुल्क (₹0):** LokSaathi पूरी तरह मुफ्त नागरिक ऐप है।\n• **519 सत्यापित योजनाएं:** केंद्र व 4 राज्यों की सही जानकारी।",
+        suggested_chips: ["पात्रता जांच शुरू करें"],
+        is_profile_complete: false,
+      }),
+    });
+
+    const { VoiceInterview } = await import("@/components/VoiceInterview");
+    render(<VoiceInterview language="hi" onProfileComplete={vi.fn()} />);
+
+    const textInput = screen.getByPlaceholderText(/यहाँ टाइप करें/i);
+    fireEvent.change(textInput, { target: { value: "लोकसाथी क्या है और क्या यह फ्री है?" } });
+    await act(async () => {
+      fireEvent.submit(textInput.closest("form")!);
+    });
+
+    const listItems = await screen.findAllByRole("listitem");
+    expect(listItems.length).toBeGreaterThanOrEqual(2);
+    expect(document.body.textContent).toContain("100% निःशुल्क (₹0):");
+    expect(document.body.textContent).not.toContain("**100%");
+  });
 });

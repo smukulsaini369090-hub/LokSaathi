@@ -233,13 +233,15 @@ export async function invokeZeroCardChatCascade(params: {
 }
 
 /**
- * Transcribes citizen voice audio via Groq Whisper or Cloudflare Whisper when configured.
+ * Transcribes citizen voice audio via Groq Whisper (whisper-large-v3-turbo, optimal Hindi/Hinglish accuracy)
+ * with Cloudflare Whisper fallback when configured.
  */
 export async function transcribeAudioViaZeroCard(
   cleanAudioBase64: string,
   mimeType: string,
   language: "hi" | "en",
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  promptHint?: string
 ): Promise<string | null> {
   const { hasCloudflare, cfAccountId, cfToken, hasGroq, groqKey } = getZeroCardProvidersConfig();
   if (!hasCloudflare && !hasGroq) return null;
@@ -254,7 +256,47 @@ export async function transcribeAudioViaZeroCard(
     return null;
   }
 
-  // Prefer Cloudflare Workers AI first (consistent zero-card priority order)
+  const safeDraftHint = promptHint ? scrubCitizenPII(promptHint).slice(0, 140) : "";
+  const domainPrompt =
+    language === "hi"
+      ? `LokSaathi सरकारी योजना, पीएम किसान PM-KISAN, आयुष्मान भारत Ayushman, राशन कार्ड, आधार, बीपीएल BPL, OBC, EWS, CSC, दिल्ली, उत्तर प्रदेश, हरियाणा, पंजाब।${safeDraftHint ? ` ${safeDraftHint}` : ""}`
+      : `LokSaathi Indian government schemes, PM-KISAN, Ayushman Bharat, Aadhaar, BPL, OBC, EWS, CSC, Delhi, Uttar Pradesh, Haryana, Punjab.${safeDraftHint ? ` ${safeDraftHint}` : ""}`;
+
+  // Prefer Groq whisper-large-v3-turbo first for markedly higher Hindi Devanagari / Hinglish accuracy
+  if (hasGroq) {
+    try {
+      const formData = new FormData();
+      const audioBlob = new Blob([binaryBytes as unknown as BlobPart], {
+        type: mimeType || "audio/wav",
+      });
+      formData.append("file", audioBlob, "voice.wav");
+      formData.append("model", "whisper-large-v3-turbo");
+      formData.append("language", language === "hi" ? "hi" : "en");
+      formData.append("temperature", "0");
+      formData.append("prompt", domainPrompt);
+
+      const res = await fetchWithTimeout(
+        "https://api.groq.com/openai/v1/audio/transcriptions",
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${groqKey}`,
+          },
+          body: formData,
+        },
+        ZERO_CARD_MEDIA_TIMEOUT_MS,
+        signal
+      );
+      if (res.ok) {
+        const json = await res.json();
+        const text = (json?.text || "").trim();
+        if (text) return scrubCitizenPII(text);
+      }
+    } catch (err) {
+      console.warn("Groq Whisper audio fallback failed:", redactSecrets(err));
+    }
+  }
+
   if (hasCloudflare) {
     try {
       const res = await fetchWithTimeout(
@@ -277,38 +319,6 @@ export async function transcribeAudioViaZeroCard(
       }
     } catch (err) {
       console.warn("Cloudflare Whisper audio fallback failed:", redactSecrets(err));
-    }
-  }
-
-  if (hasGroq) {
-    try {
-      const formData = new FormData();
-      const audioBlob = new Blob([binaryBytes as unknown as BlobPart], {
-        type: mimeType || "audio/wav",
-      });
-      formData.append("file", audioBlob, "voice.wav");
-      formData.append("model", "whisper-large-v3-turbo");
-      formData.append("language", language === "hi" ? "hi" : "en");
-
-      const res = await fetchWithTimeout(
-        "https://api.groq.com/openai/v1/audio/transcriptions",
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${groqKey}`,
-          },
-          body: formData,
-        },
-        ZERO_CARD_MEDIA_TIMEOUT_MS,
-        signal
-      );
-      if (res.ok) {
-        const json = await res.json();
-        const text = (json?.text || "").trim();
-        if (text) return scrubCitizenPII(text);
-      }
-    } catch (err) {
-      console.warn("Groq Whisper audio fallback failed:", redactSecrets(err));
     }
   }
 

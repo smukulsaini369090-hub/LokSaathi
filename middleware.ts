@@ -25,7 +25,9 @@ export async function middleware(request: NextRequest) {
 
     const ip = extractClientIp(request.headers);
     const isByokCapableEndpoint =
-      pathname === "/api/voice-process" || pathname === "/api/doc-explain";
+      pathname === "/api/voice-process" ||
+      pathname === "/api/voice-transcribe" ||
+      pathname === "/api/doc-explain";
     const hasValidatedByokFormat =
       isByokCapableEndpoint &&
       isValidByokGeminiKeyFormat(request.headers.get("x-gemini-api-key") || undefined);

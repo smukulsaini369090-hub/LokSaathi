@@ -22,6 +22,11 @@ import {
 import { detectSchemeRedirect, type SchemeRedirectEntry } from "@/lib/scheme-redirects";
 import { mergeUserProfileData } from "@/lib/storage";
 import {
+  answerLokSaathiQuestion,
+  classifyChatbotMessageIntent,
+  type ChatbotQuestionIntent,
+} from "@/lib/chatbot-qa";
+import {
   auditSchemeDeeply,
   parseSchemeVerifyReply,
   type DeepAuditResult,
@@ -53,6 +58,7 @@ export interface IntakeStateMachineInput {
   userMessage: string;
   currentProfile?: Partial<UserProfile> | null;
   llmResult?: {
+    intent?: ChatbotQuestionIntent;
     profile_updates?: Partial<UserProfile>;
     acknowledgment?: string;
     next_question?: string;
@@ -84,6 +90,7 @@ export interface IntakeStateMachineOutput {
   adaptive_next?: AdaptiveNextQuestion | null;
   tiered_summary?: TieredSchemeResults["totals"] | null;
   scheme_redirect?: SchemeRedirectEntry | null;
+  intent?: ChatbotQuestionIntent;
 }
 
 /**
@@ -578,6 +585,64 @@ export function runIntakeStateMachine(
 
   // Normalize category if skip button tapped on category stage
   const userTappedSkip = isSkipOrShowNowIntent(userMessage) || forceComplete;
+
+  // Handle ANY LokSaathi application question or informational scheme question cleanly in crisp bullets
+  // without hijacking active demographic intake replies or explicit personal eligibility checks.
+  const questionIntent = classifyChatbotMessageIntent({
+    message: userMessage,
+    currentProfile: baseProfile,
+    expectedField,
+    auditMode,
+    allSchemes,
+  });
+  const effectiveQaIntent =
+    questionIntent === "app_qa" || questionIntent === "scheme_qa"
+      ? questionIntent
+      : questionIntent === "intake" &&
+        !(expectedField && Object.keys(ruleUpdates).length > 0) &&
+        (llmResult?.intent === "app_qa" || llmResult?.intent === "scheme_qa")
+      ? llmResult.intent
+      : null;
+
+  if (effectiveQaIntent && !userTappedSkip) {
+    const qaHit = answerLokSaathiQuestion({
+      message: userMessage,
+      language,
+      allSchemes,
+      llmAnswerText: llmResult?.next_question,
+    });
+    if (qaHit) {
+      const currentMatches = matchSchemes(baseProfile, allSchemes);
+      return {
+        intent: qaHit.intent,
+        extracted_profile_updates: {},
+        merged_profile: baseProfile,
+        next_question: qaHit.answer,
+        suggested_chips:
+          Array.isArray(llmResult?.suggested_chips) &&
+          llmResult.suggested_chips.length > 0 &&
+          qaHit.intent === "scheme_qa" &&
+          !qaHit.targetScheme
+            ? llmResult.suggested_chips.slice(0, 4)
+            : qaHit.chips,
+        expected_field: expectedField,
+        is_profile_complete: false,
+        needs_state_disambiguation: false,
+        pending_fields: getPendingCoreFields(baseProfile),
+        potential_schemes_count: currentMatches.length,
+        matched_schemes: currentMatches,
+        target_scheme: qaHit.targetScheme
+          ? {
+              id: qaHit.targetScheme.id,
+              scheme_code: qaHit.targetScheme.scheme_code,
+              name: qaHit.targetScheme.name,
+            }
+          : null,
+        eligibility_audit: null,
+        scheme_redirect: qaHit.schemeRedirect,
+      };
+    }
+  }
 
   const mergedProfile: Partial<UserProfile> = mergeUserProfileData(
     baseProfile,
