@@ -32,7 +32,7 @@ jobs:
         run: npm run test
 
       - name: Check Scheme Links
-        run: npx tsx scripts/check-scheme-links.ts
+        run: node scripts/check-scheme-links.mjs
 
       - name: Build Application
         run: npm run build

@@ -98,6 +98,7 @@ export interface Scheme {
   documents_required: string[];
   application_steps?: ApplicationStepsInfo;
   apply_url: string;
+  circular_url?: string;
   deadline?: string | null;
   confidence: "verified" | "web-grounded" | "needs-verification";
   verification_status?: SchemeVerificationStatus;

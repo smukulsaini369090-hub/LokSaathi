@@ -18,8 +18,9 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "lint": "npx @biomejs/biome@2.6.11 check .",
-    "check:links": "tsx scripts/check-scheme-links.ts",
-    "check:links:lychee": "tsx scripts/check-scheme-links.ts --lychee"
+    "check:links": "node scripts/check-scheme-links.mjs",
+    "check:links:audit": "node scripts/check-scheme-links.mjs --audit",
+    "check:links:lychee": "node scripts/check-scheme-links.mjs --audit --lychee"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",

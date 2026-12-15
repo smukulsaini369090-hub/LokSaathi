@@ -68,12 +68,12 @@ describe("Sprint 3: Scheme Eligibility Accuracy, Evaluator Guard & Official Port
     expect(result.summary_hi).not.toContain("()");
   });
 
-  it("replaces non-existent bhulekh.gov.in central land URL and enforces non-zero exit code in scripts/check-scheme-links.ts", () => {
+  it("replaces non-existent bhulekh.gov.in central land URL and enforces non-zero exit code in scripts/check-scheme-links.mjs", () => {
     const centralLandGuide = getDocumentGuide("भूमि के दस्तावेज", "central");
     expect(centralLandGuide.portal_url).not.toContain("bhulekh.gov.in");
     expect(centralLandGuide.portal_url).toMatch(/^https:\/\//);
 
-    const scriptSrc = readFileSync(join(process.cwd(), "scripts/check-scheme-links.ts"), "utf-8");
+    const scriptSrc = readFileSync(join(process.cwd(), "scripts/check-scheme-links.mjs"), "utf-8");
     expect(scriptSrc).toContain("process.exitCode");
   });
 });

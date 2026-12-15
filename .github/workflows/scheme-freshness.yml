@@ -1,0 +1,124 @@
+name: Weekly Scheme Freshness & Redirect Audit
+
+on:
+  schedule:
+    - cron: "30 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  freshness-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Run Offline Scheme Link & Governance Precheck
+        run: |
+          node scripts/validate-schemes.mjs
+          node scripts/check-scheme-links.mjs --export-urls "${{ runner.temp }}/loksaathi-urls.txt"
+
+      - name: Run Lychee Link Audit (Strict Statuses, Exit 2 Safe)
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          lycheeVersion: v0.24.2
+          format: json
+          output: ${{ runner.temp }}/lychee-report.json
+          checkbox: false
+          fail: false
+          failIfEmpty: false
+          args: --no-progress --max-concurrency 16 --timeout 10 --max-retries 1 --retry-wait-time 1 --accept 100..=103,200..=299,301..=308 ${{ runner.temp }}/loksaathi-urls.txt
+
+      - name: Read Rolling Bot State Issue (github-actions[bot] only)
+        id: bot-state
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const { pathToFileURL } = require("node:url");
+            const mod = await import(pathToFileURL(path.resolve("scripts/check-scheme-links.mjs")).href);
+
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              labels: "freshness-audit",
+              state: "open",
+              per_page: 50,
+            });
+
+            // Filter strictly by creator === "github-actions[bot]" and never read external comments
+            const botIssue = mod.selectRollingBotIssue(
+              issues.filter((i) => i?.user?.login === "github-actions[bot]")
+            );
+            const state = mod.extractEmbeddedState(botIssue?.body || "") || {
+              lastRunAt: null,
+              circularHashes: {},
+            };
+            const stateFile = path.join(process.env.RUNNER_TEMP, "prev-state.json");
+            fs.writeFileSync(stateFile, JSON.stringify(state), "utf-8");
+            core.setOutput("issue_number", botIssue ? String(botIssue.number) : "");
+
+      - name: Execute SSRF-Hardened Redirect & Circular Digest Audit
+        run: |
+          node scripts/check-scheme-links.mjs \
+            --audit \
+            --lychee-report "${{ runner.temp }}/lychee-report.json" \
+            --state-in "${{ runner.temp }}/prev-state.json" \
+            --report-out "${{ runner.temp }}/freshness-issue.md" \
+            --summary-out "${{ runner.temp }}/freshness-summary.json"
+
+      - name: Upsert Single Rolling Freshness Audit Issue
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          EXISTING_ISSUE_NUM: ${{ steps.bot-state.outputs.issue_number }}
+        with:
+          script: |
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const body = fs.readFileSync(path.join(process.env.RUNNER_TEMP, "freshness-issue.md"), "utf-8");
+            const summary = JSON.parse(
+              fs.readFileSync(path.join(process.env.RUNNER_TEMP, "freshness-summary.json"), "utf-8")
+            );
+            const title = `Weekly Scheme Freshness Audit (${summary.brokenCount} flagged, ${summary.circularUpdatedCount} circular updates)`;
+            const existingIssueNum = Number(process.env.EXISTING_ISSUE_NUM || "0");
+
+            try {
+              await github.rest.issues.createLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: "freshness-audit",
+                color: "0e8a16",
+                description: "Rolling weekly scheme portal & circular audit managed by github-actions[bot]",
+              });
+            } catch (err) {
+              if (err?.status !== 422) throw err;
+            }
+
+            if (existingIssueNum > 0) {
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existingIssueNum,
+                title,
+                body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+                labels: ["freshness-audit"],
+              });
+            }
