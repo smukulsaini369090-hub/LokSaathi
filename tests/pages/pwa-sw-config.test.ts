@@ -181,7 +181,7 @@ describe("PWA Service Worker Build Config & Runtime Caching Rules (app/sw.ts)", 
     expect(addedUrls).not.toContain("/api/schemes");
   });
 
-  it("filters all /packs/* entries out of Serwist __SW_MANIFEST so unchosen state packs are never precached eagerly", async () => {
+  it("filters all /packs/* and /release-manifest.json out of Serwist __SW_MANIFEST so updates & packs stay unpinned", async () => {
     (globalThis as any).self.__SW_MANIFEST = [
       { url: "/_next/static/chunks/main.js", revision: "1" },
       { url: "/packs/manifest.json", revision: "2" },
@@ -189,6 +189,7 @@ describe("PWA Service Worker Build Config & Runtime Caching Rules (app/sw.ts)", 
       { url: "/packs/delhi.c4c9ebd8.json", revision: "4" },
       { url: "/packs/up.159db290.json", revision: "5" },
       "/packs/lookup-slugs.157ef738.json",
+      { url: "/release-manifest.json", revision: "6" },
     ];
 
     await import("@/app/sw");
@@ -199,5 +200,6 @@ describe("PWA Service Worker Build Config & Runtime Caching Rules (app/sw.ts)", 
     expect(urls).toContain("/_next/static/chunks/main.js");
     expect(urls).toContain("/offline");
     expect(urls.some((u: string) => u.includes("/packs/"))).toBe(false);
+    expect(urls.some((u: string) => u.includes("/release-manifest.json"))).toBe(false);
   });
 });

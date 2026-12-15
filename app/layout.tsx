@@ -5,6 +5,7 @@ import { Header, BottomNav } from "@/components/Navigation";
 import { Footer } from "@/components/Footer";
 import { PWAInstallBanner } from "@/components/PWAInstallBanner";
 import { OnboardingGuide } from "@/components/OnboardingGuide";
+import { AppUpdateNotifier } from "@/components/AppUpdateNotifier";
 import { TOTAL_SCHEMES, formatStatesList } from "@/lib/catalog-meta";
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://lok-saathi.vercel.app";
@@ -78,6 +79,7 @@ export default function RootLayout({
           <Footer />
           <PWAInstallBanner />
           <OnboardingGuide />
+          <AppUpdateNotifier />
           <BottomNav />
         </LanguageProvider>
       </body>

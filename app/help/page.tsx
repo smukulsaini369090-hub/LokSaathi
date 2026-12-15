@@ -30,6 +30,7 @@ import { HELP_CONTENT, OS_SETUP_GUIDES } from "@/lib/i18n";
 import { ApiKeyModal } from "@/components/ApiKeyModal";
 import { OnboardingGuide, ONBOARDING_STORAGE_KEY } from "@/components/OnboardingGuide";
 import { PermissionsPreferencesPanel } from "@/components/PermissionsPreferencesPanel";
+import { getBundledRelease } from "@/lib/release-notes";
 
 export default function HelpCenterPage() {
   const { language } = useLanguage();
@@ -164,20 +165,35 @@ export default function HelpCenterPage() {
       {/* Page Title & Intro */}
       <div className="bg-gradient-to-br from-blue-900 to-indigo-950 text-white rounded-3xl p-6 shadow-xl relative overflow-hidden">
         <div className="relative z-10 space-y-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-blue-500/30 text-blue-200 border border-blue-400/30">
               <HelpCircle className="w-3.5 h-3.5" />
               <span>{language === "hi" ? "मदद व मार्गदर्शन" : "Help & Diagnostics"}</span>
             </span>
 
-            <button
-              type="button"
-              onClick={handleReplayTour}
-              className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>{t.tourButton}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.dispatchEvent(new Event("loksaathi_open_release_notes"))}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100 border border-emerald-400/30 transition-all cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>
+                  {language === "hi"
+                    ? `नया क्या है (v${getBundledRelease().version})`
+                    : `What's New (v${getBundledRelease().version})`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleReplayTour}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{t.tourButton}</span>
+              </button>
+            </div>
           </div>
 
           <h1 className="text-xl sm:text-2xl font-black tracking-tight leading-snug">

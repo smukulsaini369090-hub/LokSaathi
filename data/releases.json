@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "releases": [
+    {
+      "version": "1.6.0",
+      "date": "2026-12-15",
+      "baseCommit": "352bb8a",
+      "title_hi": "नया अपडेट उपलब्ध है — LokSaathi v1.6.0",
+      "title_en": "New Update Available — LokSaathi v1.6.0",
+      "highlights_hi": [
+        "ऐप के अंदर ही नया अपडेट पॉप-अप: अब नए बदलाव आने पर GitHub खोले बिना यहीं एक टैप में अपडेट और सुधारों की सूची दिखेगी।",
+        "AI सहायक सुधार: 'वरिष्ठ नागरिक (Senior Citizen)' चुनने पर अब गलत योजना लॉक नहीं होती और 'अभी योजनाएं दिखाएं' तुरंत पात्र योजनाएं दिखाता है।",
+        "मोबाइल स्क्रीन पर गहन पात्रता जांच: चैट और बटन अब ऊपर वाले कार्ड के नीचे नहीं छिपते, और दस्तावेज़ों के नाम साफ हिंदी में दिखते हैं।",
+        "ऑफ़लाइन व तेज़ लोडिंग: केवल आपके राज्य और केंद्र की योजनाओं के हल्के पैक लोड होते हैं, और बिना इंटरनेट भी योजनाएं 'ऑफ़लाइन सारांश मोड' में खुलती हैं।",
+        "डेस्कटॉप व सुरक्षा सुधार: डेस्कटॉप पर ऊपर साफ नेविगेशन मेन्यू, विवरण पेज पर ऑफ़लाइन सहेजें (Save) बटन, और DPDP गोपनीयता सुरक्षा और मजबूत हुई।"
+      ],
+      "highlights_en": [
+        "In-app Update & What's Fixed Popup: Automatically notifies you with clear bullet points inside the app whenever new improvements ship — no need to check GitHub.",
+        "Smarter AI Intake: Selecting 'Senior Citizen' no longer locks onto a single scheme, and 'Show schemes now' displays matched schemes reliably.",
+        "Cleaner Mobile Deep-Verify UI: Removed sticky overlay occlusion on small 360px/390px screens, removed duplicate badges, and localized document names to Hindi.",
+        "True Offline & 2G Speed: Lazy state+central packs cut mobile payload size while offline scheme links open cleanly in Offline Summary Mode.",
+        "Desktop Nav & Detail Save: Added top navigation links on desktop, offline Bookmark toggle on scheme detail pages, and stronger SSRF/DPDP safeguards."
+      ]
+    },
+    {
+      "version": "1.5.0",
+      "date": "2026-12-14",
+      "baseCommit": "f44afb5",
+      "title_hi": "गहन पात्रता जांच व लाइव प्रोफ़ाइल सिंक (v1.5.0)",
+      "title_en": "Deep Scheme Audit & Live Profile Sync (v1.5.0)",
+      "highlights_hi": [
+        "हर योजना के लिए 'AI से 100% पात्रता जाँचें' सुविधा और अपात्र होने पर सही कारण ('गड़बड़') व वैकल्पिक योजना सुझाव।",
+        "दस्तावेज़ स्कैनर व गोपनीयता सुधार: फ़ोन के अंदर ही PII धुंधला करने और एक टैप में सारा डेटा मिटाने की सुविधा।"
+      ],
+      "highlights_en": [
+        "Added criterion-by-criterion Deep-Verify in AI Sahayak with exact blocker explanation and eligible scheme alternatives.",
+        "Hardened DPDP privacy erasure across local storage, caches, and IndexedDB plus mobile-safe DocumentScanner handling."
+      ]
+    }
+  ]
+}

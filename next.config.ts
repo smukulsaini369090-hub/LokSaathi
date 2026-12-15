@@ -1,5 +1,32 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { NextConfig } from "next";
 import withSerwistInit from "@serwist/next";
+
+function readReleaseEnv(): { version: string; buildId: string } {
+  const generatedPath = join(process.cwd(), "public/release-manifest.json");
+  if (existsSync(generatedPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(generatedPath, "utf-8"));
+      if (parsed?.version && parsed?.buildId) {
+        return { version: String(parsed.version), buildId: String(parsed.buildId) };
+      }
+    } catch {}
+  }
+  const releasesPath = join(process.cwd(), "data/releases.json");
+  if (existsSync(releasesPath)) {
+    try {
+      const doc = JSON.parse(readFileSync(releasesPath, "utf-8"));
+      const latest = doc?.releases?.[0];
+      if (latest?.version) {
+        return { version: String(latest.version), buildId: `${latest.version}-bundled` };
+      }
+    } catch {}
+  }
+  return { version: "1.6.0", buildId: "1.6.0-bundled" };
+}
+
+const releaseEnv = readReleaseEnv();
 
 const withSerwist = withSerwistInit({
   swSrc: "app/sw.ts",
@@ -29,6 +56,10 @@ const contentSecurityPolicy = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   turbopack: {},
+  env: {
+    NEXT_PUBLIC_APP_VERSION: releaseEnv.version,
+    NEXT_PUBLIC_APP_BUILD_ID: releaseEnv.buildId,
+  },
   outputFileTracingIncludes: {
     "/api/**/*": ["./data/packs/**/*", "./data/prompts/**/*", "./data/*.json"],
     "/schemes/[id]": ["./data/packs/**/*", "./data/*.json"],
@@ -58,6 +89,15 @@ const nextConfig: NextConfig = {
           {
             key: "Cache-Control",
             value: "no-cache",
+          },
+        ],
+      },
+      {
+        source: "/release-manifest.json",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-cache, no-store, must-revalidate",
           },
         ],
       },

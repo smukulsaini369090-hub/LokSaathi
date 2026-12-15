@@ -20,16 +20,23 @@ const PRIVATE_API_PREFIXES = [
 
 const WARM_PAGES = ["/", "/schemes", "/saved", "/help", "/offline"];
 const PACK_MANIFEST_URL = "/packs/manifest.json";
+const RELEASE_MANIFEST_URL = "/release-manifest.json";
 
-// Precache static build manifest + offline recovery route
-// Filter out lazy /packs/* assets so unchosen state packs are fetched on-demand on 2G
-function isPackAssetEntry(entry: PrecacheEntry | string): boolean {
+// Precache static build manifest + offline recovery route.
+// Exclude lazy /packs/* assets and dynamic /release-manifest.json so state packs remain
+// on-demand on 2G and release version checks never get pinned to stale install precaches.
+function shouldExcludeFromPrecache(entry: PrecacheEntry | string): boolean {
   const rawUrl = typeof entry === "string" ? entry : entry?.url;
   if (!rawUrl) return false;
   try {
-    return new URL(rawUrl, "http://localhost").pathname.startsWith("/packs/");
+    const pathname = new URL(rawUrl, "http://localhost").pathname;
+    return pathname.startsWith("/packs/") || pathname === RELEASE_MANIFEST_URL;
   } catch {
-    return rawUrl.startsWith("/packs/") || rawUrl.includes("/packs/");
+    return (
+      rawUrl.startsWith("/packs/") ||
+      rawUrl.includes("/packs/") ||
+      rawUrl.includes(RELEASE_MANIFEST_URL)
+    );
   }
 }
 
@@ -38,7 +45,7 @@ const extraPrecacheEntries: (PrecacheEntry | string)[] = [
 ];
 
 const filteredPrecacheManifest = (self.__SW_MANIFEST || []).filter(
-  (entry: PrecacheEntry | string) => !isPackAssetEntry(entry)
+  (entry: PrecacheEntry | string) => !shouldExcludeFromPrecache(entry)
 );
 
 const serwist = new Serwist({
@@ -55,6 +62,12 @@ const serwist = new Serwist({
     {
       matcher: ({ sameOrigin, url: { pathname } }) =>
         sameOrigin && PRIVATE_API_PREFIXES.some((prefix) => pathname.startsWith(prefix)),
+      handler: new NetworkOnly(),
+    },
+    // Always fetch live release manifest from network so in-app update prompts are immediate
+    {
+      matcher: ({ sameOrigin, url: { pathname } }) =>
+        sameOrigin && pathname === RELEASE_MANIFEST_URL,
       handler: new NetworkOnly(),
     },
     // Explicit /packs/ rules MUST precede defaultCache:
@@ -176,6 +189,12 @@ async function warmInitialOfflinePacks(): Promise<void> {
 }
 
 if (typeof self !== "undefined" && typeof self.addEventListener === "function") {
+  self.addEventListener("message", (event: any) => {
+    if (event?.data?.type === "SKIP_WAITING" && typeof self.skipWaiting === "function") {
+      self.skipWaiting();
+    }
+  });
+
   self.addEventListener("install", (event: any) => {
     if (typeof caches === "undefined" || typeof event?.waitUntil !== "function") return;
     event.waitUntil(
