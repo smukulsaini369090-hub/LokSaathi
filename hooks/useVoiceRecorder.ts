@@ -486,8 +486,15 @@ export function useVoiceRecorder(
         } catch (err: any) {
           console.warn("Microphone access error:", err);
           if (isMountedRef.current) {
+            const errName = String(err?.name || "");
+            const isMissingMic =
+              errName === "NotFoundError" || errName === "DevicesNotFoundError";
             setError(
-              language === "hi"
+              isMissingMic
+                ? language === "hi"
+                  ? "इस डिवाइस में माइक्रोफ़ोन नहीं मिला — कृपया नीचे टाइप करें।"
+                  : "No microphone detected on this device — please type your question below."
+                : language === "hi"
                 ? "माइक की अनुमति नहीं मिली। कृपया ब्राउज़र सेटिंग्स में माइक चालू करें।"
                 : "Microphone permission denied. Please enable mic access in browser settings."
             );

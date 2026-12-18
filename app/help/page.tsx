@@ -350,11 +350,17 @@ export default function HelpCenterPage() {
                 : "Manage or reset Microphone, Nearby Center Location, and Offline Audio choices anytime:"}
             </p>
           </div>
-          <div className="flex items-center gap-3 text-xs font-bold">
-            <Link href="/terms" className="text-blue-700 hover:underline min-h-[44px] inline-flex items-center">
-              {language === "hi" ? "नियम" : "Terms"}
+          <div className="flex items-center gap-2 text-xs font-bold">
+            <Link
+              href="/terms"
+              className="text-blue-700 hover:underline min-h-[44px] min-w-[44px] px-2 inline-flex items-center justify-center whitespace-nowrap"
+            >
+              {language === "hi" ? "नियम व शर्तें" : "Terms"}
             </Link>
-            <Link href="/privacy" className="text-blue-700 hover:underline min-h-[44px] inline-flex items-center">
+            <Link
+              href="/privacy"
+              className="text-blue-700 hover:underline min-h-[44px] min-w-[44px] px-2 inline-flex items-center justify-center whitespace-nowrap"
+            >
               {language === "hi" ? "गोपनीयता (DPDP)" : "Privacy"}
             </Link>
           </div>

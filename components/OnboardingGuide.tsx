@@ -247,12 +247,12 @@ export function OnboardingGuide({
     <div
       ref={dialogRef}
       tabIndex={-1}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md animate-in fade-in duration-200 focus:outline-none"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md opacity-100 focus:outline-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="onboarding-step-title"
     >
-      <div className="relative w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[92dvh]">
+      <div className="relative z-10 w-full max-w-lg bg-white opacity-100 rounded-3xl shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[92dvh]">
         {/* Top Header Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-b border-slate-100 bg-slate-50/70">
           <div className="flex items-center gap-2">
@@ -314,7 +314,7 @@ export function OnboardingGuide({
                 <button
                   type="button"
                   onClick={() => setLanguage("hi")}
-                  className={`px-3 py-1 text-xs font-bold rounded-lg transition-all ${
+                  className={`min-h-[44px] min-w-[44px] px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                     language === "hi" ? "bg-white text-blue-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
@@ -323,7 +323,7 @@ export function OnboardingGuide({
                 <button
                   type="button"
                   onClick={() => setLanguage("en")}
-                  className={`px-3 py-1 text-xs font-bold rounded-lg transition-all ${
+                  className={`min-h-[44px] min-w-[44px] px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
                     language === "en" ? "bg-white text-blue-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
@@ -358,11 +358,11 @@ export function OnboardingGuide({
                 {language === "hi"
                   ? "लोकसाथी एक स्वतंत्र नागरिक सहायता मंच है (सरकारी विभाग नहीं)।"
                   : "LokSaathi is an independent citizen helper (not a government department)."}{" "}
-                <Link href="/terms" onClick={handleSkip} className="font-bold text-blue-700 hover:underline">
-                  {language === "hi" ? "नियम" : "Terms"}
+                <Link href="/terms" onClick={handleSkip} className="font-bold text-blue-700 hover:underline min-h-[44px] min-w-[44px] px-1.5 inline-flex items-center justify-center">
+                  {language === "hi" ? "नियम व शर्तें" : "Terms"}
                 </Link>{" "}
                 •{" "}
-                <Link href="/privacy" onClick={handleSkip} className="font-bold text-blue-700 hover:underline">
+                <Link href="/privacy" onClick={handleSkip} className="font-bold text-blue-700 hover:underline min-h-[44px] min-w-[44px] px-1.5 inline-flex items-center justify-center">
                   {language === "hi" ? "गोपनीयता (DPDP)" : "Privacy"}
                 </Link>
               </p>
@@ -464,11 +464,11 @@ export function OnboardingGuide({
                 {language === "hi"
                   ? "आप कभी भी नीचे से सेटिंग बदल सकते हैं। विवरण:"
                   : "Change anytime in Footer or Help. Read:"}{" "}
-                <Link href="/terms" onClick={handleLinkClose} className="font-bold text-blue-700 hover:underline">
+                <Link href="/terms" onClick={handleLinkClose} className="font-bold text-blue-700 hover:underline min-h-[44px] min-w-[44px] px-1.5 inline-flex items-center justify-center">
                   {language === "hi" ? "नियम एवं शर्तें" : "Terms"}
                 </Link>{" "}
                 •{" "}
-                <Link href="/privacy" onClick={handleLinkClose} className="font-bold text-blue-700 hover:underline">
+                <Link href="/privacy" onClick={handleLinkClose} className="font-bold text-blue-700 hover:underline min-h-[44px] min-w-[44px] px-1.5 inline-flex items-center justify-center">
                   {language === "hi" ? "गोपनीयता सूचना" : "Privacy"}
                 </Link>
               </p>

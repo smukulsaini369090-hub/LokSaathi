@@ -216,4 +216,49 @@ describe("VoiceInterview Component", () => {
     fireEvent.click(verifyButtons[0]);
     expect(onSwitchVerify).toHaveBeenCalledTimes(1);
   });
+
+  it("does not hijack viewport scroll on cold load and strips raw backticks in bullet-point replies", async () => {
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    const scrollSpy = vi.fn();
+    HTMLElement.prototype.scrollIntoView = scrollSpy;
+
+    try {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          intent: "app_qa",
+          transcript: "लोकसाथी में कौन-कौन से सेक्शन हैं?",
+          extracted_profile_updates: {},
+          merged_profile: {},
+          pending_fields: ["state"],
+          needs_state_disambiguation: false,
+          potential_schemes_count: 519,
+          next_question:
+            "• **ऐप के हिस्से:** योजना खोज (`/schemes`) और केवल `.gov.in` पोर्टल पर जांच करें।",
+          suggested_chips: [],
+          is_profile_complete: false,
+        }),
+      });
+
+      const { VoiceInterview } = await import("@/components/VoiceInterview");
+      const { container } = render(<VoiceInterview language="hi" onProfileComplete={vi.fn()} />);
+
+      // Initial mount with greeting must NOT call scrollIntoView
+      expect(scrollSpy).not.toHaveBeenCalled();
+
+      const textInput = screen.getByPlaceholderText(/यहाँ टाइप करें/i);
+      fireEvent.change(textInput, { target: { value: "लोकसाथी में कौन-कौन से सेक्शन हैं?" } });
+      await act(async () => {
+        fireEvent.submit(textInput.closest("form")!);
+      });
+
+      expect(await screen.findByText(/ऐप के हिस्से:/i)).toBeInTheDocument();
+      expect(container.textContent).toContain("/schemes");
+      expect(container.textContent).toContain(".gov.in");
+      expect(container.textContent).not.toContain("`");
+      expect(scrollSpy).toHaveBeenCalled();
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
 });

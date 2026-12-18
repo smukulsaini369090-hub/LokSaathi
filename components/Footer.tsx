@@ -16,7 +16,7 @@ export function Footer() {
   };
 
   return (
-    <footer className="max-w-2xl mx-auto px-4 py-8 text-center text-xs text-gray-600 border-t border-gray-200 mt-8 mb-20 space-y-4">
+    <footer className="max-w-2xl mx-auto px-4 py-8 text-center text-xs text-gray-600 border-t border-gray-200 mt-8 mb-24 md:mb-10 space-y-4">
       <nav
         aria-label={language === "hi" ? "महत्वपूर्ण लिंक" : "Footer Navigation"}
         className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs font-bold"

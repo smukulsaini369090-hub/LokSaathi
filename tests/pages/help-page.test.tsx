@@ -102,12 +102,18 @@ describe("Help & Device Diagnostics Page (/help)", () => {
     vi.useRealTimers();
   });
 
-  it("renders >=44px elderly-friendly tap targets on device readiness test buttons", () => {
+  it("renders >=44px elderly-friendly tap targets on device readiness test buttons and inline legal links", () => {
     renderWithLanguage(<HelpCenterPage />);
 
     const accessBtn = screen.getByRole("button", { name: /अनुमति जांचें|Test Access/i });
     const soundBtn = screen.getByRole("button", { name: /आवाज चलाकर देखें|Play Test Sound/i });
     expect(accessBtn.className).toContain("min-h-[44px]");
     expect(soundBtn.className).toContain("min-h-[44px]");
+
+    const termsLinks = screen.getAllByRole("link", { name: /नियम|Terms/i });
+    const hasAccessibleWidth = termsLinks.every(
+      (link) => link.className.includes("min-h-[44px]") && link.className.includes("min-w-[44px]")
+    );
+    expect(hasAccessibleWidth).toBe(true);
   });
 });

@@ -86,4 +86,15 @@ describe("OnboardingGuide Component", () => {
 
     expect(screen.getByText(/Welcome to LokSaathi/i)).toBeInTheDocument();
   });
+
+  it("renders modal overlay immediately opaque without mid-fade translucency and enforces >=44px touch targets", () => {
+    renderWithLanguage(<OnboardingGuide forceOpen={true} />);
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.className).not.toContain("animate-in");
+    expect(dialog.className).not.toContain("fade-in");
+
+    const englishBtn = screen.getByRole("button", { name: /English/i });
+    expect(englishBtn.className).toContain("min-h-[44px]");
+  });
 });

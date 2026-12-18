@@ -74,13 +74,23 @@ interface Message {
 }
 
 function formatInlineBold(line: string, keyPrefix: string): React.ReactNode {
-  const parts = line.split(/(\*\*[^*]+\*\*)/g);
+  const parts = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return parts.map((part, idx) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
         <strong key={`${keyPrefix}-${idx}`} className="font-bold">
           {part.slice(2, -2)}
         </strong>
+      );
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return (
+        <span
+          key={`${keyPrefix}-${idx}`}
+          className="font-semibold text-blue-800 bg-blue-50/80 px-1 py-0.5 rounded"
+        >
+          {part.slice(1, -1)}
+        </span>
       );
     }
     return <React.Fragment key={`${keyPrefix}-${idx}`}>{part}</React.Fragment>;
@@ -537,10 +547,11 @@ export function VoiceInterview({
     }
   }, [isDeepVerifyMode, language, initialQuestion, messages.length]);
 
-  // Auto-scroll chat
+  // Auto-scroll chat only after real chat activity (never hijack scroll on cold load / initial greeting)
   useEffect(() => {
+    if (messages.length <= 1 && !isProcessing) return;
     if (typeof messagesEndRef.current?.scrollIntoView === "function") {
-      messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
+      messagesEndRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   }, [messages, isProcessing]);
 
