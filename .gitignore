@@ -70,3 +70,8 @@ certs/*.key
 .agents/HANDOFF.md
 .agents/_legacy_archive/
 .vitest/
+.vitest-cache/
+node_modules/.vitest-cache/
+.mypy_cache/
+.ruff_cache/
+* ([0-9])*
