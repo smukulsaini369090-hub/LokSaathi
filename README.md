@@ -68,7 +68,6 @@ LokSaathi/
 ├── components/               # UI components (AntiDalalShield, EligibilityChecker, VoiceInterview, DocumentScanner, ApiKeyModal)
 ├── data/schemes/             # Verified JSON datasets: central (103) + delhi (95), haryana (119), up (112), punjab (90)
 ├── hooks/                    # Client hooks: usePwaInstall, useSpeechSynthesis, useVoiceRecorder
-├── i18n/ & messages/         # next-intl bilingual Hindi/English routing & message catalogs
 ├── lib/                      # Deterministic engine (eligibility-evaluator, scheme-matcher, intake-state-machine, scheme-redirects, security, anti-dalal)
 ├── scripts/                  # Scheme URL integrity verification (check-scheme-links.ts) & icon generator
 ├── tests/                    # 28 Vitest suites (139 tests) + Playwright end-to-end specs

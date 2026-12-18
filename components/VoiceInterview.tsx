@@ -45,6 +45,9 @@ import {
 import type { Scheme } from "@/lib/scheme-types";
 import type { UserProfile, SchemeMatch } from "@/lib/scheme-matcher";
 import type { CoreEligibilityAuditResult as EligibilityAuditResult } from "@/lib/eligibility-core";
+import type { UnlistedSchemeInfo } from "@/lib/chatbot-qa";
+import { ensureSafeHttpUrl } from "@/lib/anti-dalal";
+import { stripVerificationTags } from "@/lib/eligibility-core";
 import { getStoredUserProfile } from "@/lib/storage";
 
 export const VOICE_REQUEST_TIMEOUT_MS = 4500;
@@ -67,6 +70,7 @@ interface Message {
   auditResult?: EligibilityAuditResult;
   deepAudit?: DeepAuditResult;
   schemeRedirect?: SchemeRedirectEntry;
+  unlistedScheme?: UnlistedSchemeInfo;
 }
 
 function formatInlineBold(line: string, keyPrefix: string): React.ReactNode {
@@ -846,6 +850,8 @@ export function VoiceInterview({
       !isDeepVerifyMode && data.eligibility_audit ? data.eligibility_audit : undefined;
     const schemeRedirect: SchemeRedirectEntry | undefined =
       data.scheme_redirect || undefined;
+    const unlistedScheme: UnlistedSchemeInfo | undefined =
+      data.unlisted_scheme || undefined;
 
     if (shouldRenderDeepVerdict) {
       setExpectedField(null);
@@ -863,6 +869,7 @@ export function VoiceInterview({
           ? { deepAudit: computedDeepAudit }
           : {}),
         schemeRedirect,
+        ...(unlistedScheme ? { unlistedScheme } : {}),
       },
     ]);
 
@@ -988,6 +995,7 @@ export function VoiceInterview({
           : [],
         target_scheme: stateOutput.target_scheme,
         scheme_redirect: stateOutput.scheme_redirect || null,
+        unlisted_scheme: stateOutput.unlisted_scheme || null,
         eligibility_audit: stateOutput.eligibility_audit,
         deep_audit: stateOutput.deep_audit,
         adaptive_next: stateOutput.adaptive_next,
@@ -1369,6 +1377,121 @@ export function VoiceInterview({
                       ))}
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Dedicated Unlisted Scheme Fallback Card (Zero Hallucination) */}
+              {msg.unlistedScheme && (
+                <div
+                  data-testid="unlisted-scheme-card"
+                  aria-live="polite"
+                  className="mt-3 p-4 bg-slate-50 border-2 border-indigo-200 rounded-2xl space-y-3 text-xs text-slate-800"
+                >
+                  <div className="space-y-1.5">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-950 border border-amber-300 font-bold text-[11px]">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                      <span>
+                        {language === "hi"
+                          ? "सत्यापित सूची में नहीं"
+                          : "Not in Verified Catalog"}
+                      </span>
+                    </span>
+                    <h3 className="text-sm font-black text-slate-900 leading-snug">
+                      {language === "hi"
+                        ? "यह योजना अभी LokSaathi के वेरिफाइड डेटाबेस में शामिल नहीं है"
+                        : "This scheme is not yet in LokSaathi's verified database"}
+                    </h3>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      {language === "hi"
+                        ? `'${msg.unlistedScheme.queriedName}' के लिए कोई अनुमानित नियम नहीं दिखाए जा रहे हैं। सही व ताज़ा नियम आधिकारिक पोर्टल या नजदीकी जन सेवा केंद्र (CSC) / सरल केंद्र / CFC से जांचें।`
+                        : `Zero unverified rules or payouts are guessed for '${msg.unlistedScheme.queriedName}'. Verify current official rules on myscheme.gov.in or at your nearest CSC / Jan Seva Kendra / Saral Kendra / CFC.`}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={ensureSafeHttpUrl(msg.unlistedScheme.officialPortalUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-2xs transition-colors"
+                    >
+                      <span>
+                        {language === "hi"
+                          ? "आधिकारिक पोर्टल पर जांचें (myscheme.gov.in)"
+                          : "Verify on Official Portal (myscheme.gov.in)"}
+                      </span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                    </a>
+                  </div>
+
+                  {msg.unlistedScheme.alternatives.length > 0 && (
+                    <div className="pt-2.5 border-t border-slate-200 space-y-2">
+                      <p className="text-[11px] font-extrabold text-slate-700 uppercase tracking-wide">
+                        {language === "hi"
+                          ? "नजदीकी सत्यापित सरकारी विकल्प (सीधे पात्रता जांचें):"
+                          : "Closest Verified Schemes in LokSaathi:"}
+                      </p>
+                      <div className="space-y-2">
+                        {msg.unlistedScheme.alternatives.map((alt) => {
+                          const altTitle = stripVerificationTags(
+                            language === "hi" ? alt.name.hi : alt.name.en
+                          );
+                          const altBenefit = stripVerificationTags(
+                            language === "hi"
+                              ? alt.benefit.summary_hi
+                              : alt.benefit.summary_en
+                          );
+                          const jurLabel = alt.jurisdiction || alt.state || "central";
+                          return (
+                            <div
+                              key={alt.id}
+                              className="p-2.5 rounded-xl bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0 space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-bold text-slate-900 text-xs">
+                                    {altTitle}
+                                  </span>
+                                  {alt.scheme_code && (
+                                    <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold">
+                                      {alt.scheme_code}
+                                    </span>
+                                  )}
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                                    {getJurisdictionDisplayName(jurLabel, language)}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-slate-600 line-clamp-2">
+                                  {altBenefit}
+                                </p>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleSwitchSchemeAction(alt.scheme_code || alt.id)
+                                }
+                                className="min-h-[44px] px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 shrink-0 transition-colors cursor-pointer"
+                              >
+                                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                                <span>
+                                  {language === "hi"
+                                    ? "AI से 100% पात्रता जाँचें"
+                                    : "Deep-Verify"}
+                                </span>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 leading-relaxed">
+                    {language === "hi"
+                      ? "🛡️ सुरक्षा नियम: आधिकारिक पोर्टल जांच ₹0 निःशुल्क है। किसी दलाल को पैसे या OTP न दें — शिकायत के लिए 1930 पर कॉल करें।"
+                      : "🛡️ Safety Notice: Official checks cost ₹0. Never pay agents or share OTPs — report fraud on Helpline 1930."}
+                  </p>
                 </div>
               )}
 

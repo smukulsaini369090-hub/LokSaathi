@@ -1,4 +1,5 @@
 import { getAntiDalalDefaults } from "./jurisdictions";
+import { getSiteUrl } from "./site-url";
 import type { Scheme, AntiDalalRules } from "./scheme-types";
 
 export interface ResolvedAntiDalalInfo {
@@ -115,6 +116,7 @@ export function resolveAntiDalalInfo(
       : `Anti-Dalal Citizen Shield for ${scheme.name.en}. Official portal application fee is zero rupees. If applying through a Common Service Centre or Sewa Kendra, nominal fee is only thirty to fifty rupees. Always collect your official acknowledgement slip and application number. Never pay without a valid receipt. Expected processing time is fifteen to thirty working days. For complaints, dial helpline ${helpline}.`;
 
   // 8. Pre-formatted WhatsApp Share Text
+  const siteUrl = getSiteUrl();
   const schemeTitle = language === "hi" ? scheme.name.hi : scheme.name.en;
   const whatsappShareText =
     language === "hi"
@@ -125,7 +127,7 @@ export function resolveAntiDalalInfo(
         `🧾 *पक्की रसीद नियम:* आवेदन के बाद ऑपरेटर से रसीद (Acknowledgement ID) ज़रूर लें। बिना रसीद पैसे न दें।\n` +
         `📞 *हेल्पलाइन:* ${helpline}\n` +
         `🌐 *आधिकारिक पोर्टल:* ${officialPortalUrl}\n\n` +
-        `✅ *लोकसाथी पर पात्रता जांचें:* https://lok-saathi.vercel.app/schemes/${scheme.id}`
+        `✅ *लोकसाथी पर पात्रता जांचें:* ${siteUrl}/schemes/${scheme.id}`
       : `🛡️ *Zero-Middleman Citizen Shield — ${schemeTitle}*\n\n` +
         `💰 *Official Fee:* ${officialFeeLabel}\n` +
         `🏢 *CSC Service Fee:* ${cscFeeNote}\n` +
@@ -133,7 +135,7 @@ export function resolveAntiDalalInfo(
         `🧾 *Receipt Rule:* Always collect your official acknowledgement slip before paying any nominal CSC fee.\n` +
         `📞 *Helpline:* ${helpline}\n` +
         `🌐 *Official Portal:* ${officialPortalUrl}\n\n` +
-        `✅ *Check Eligibility on LokSaathi:* https://lok-saathi.vercel.app/schemes/${scheme.id}`;
+        `✅ *Check Eligibility on LokSaathi:* ${siteUrl}/schemes/${scheme.id}`;
 
   return {
     officialFeeLabel,

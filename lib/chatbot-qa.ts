@@ -5,9 +5,26 @@ import { detectStateFromText, getJurisdictionDisplayName } from "@/lib/jurisdict
 import { matchSchemes, type UserProfile } from "@/lib/scheme-matcher";
 import { detectSchemeRedirect, type SchemeRedirectEntry } from "@/lib/scheme-redirects";
 import type { Scheme } from "@/lib/scheme-types";
-import { scrubCitizenPII } from "@/lib/security";
+import { ensureSafeHttpUrl } from "@/lib/anti-dalal";
+import { sanitizePlainTextOutput, scrubCitizenPII } from "@/lib/security";
 
 export type ChatbotQuestionIntent = "app_qa" | "scheme_qa" | "eligibility_check" | "intake";
+
+export interface UnlistedSchemeAlternative {
+  id: string;
+  scheme_code?: string;
+  jurisdiction?: string;
+  state?: string;
+  name: { hi: string; en: string };
+  benefit: { summary_hi: string; summary_en: string };
+}
+
+export interface UnlistedSchemeInfo {
+  queriedName: string;
+  officialPortalUrl: string;
+  categoryTopicHint?: string;
+  alternatives: UnlistedSchemeAlternative[];
+}
 
 export type AppQaTopic =
   | "about_free"
@@ -28,6 +45,7 @@ export interface ChatbotQaAnswer {
   chips: string[];
   targetScheme: Scheme | null;
   schemeRedirect: SchemeRedirectEntry | null;
+  unlistedScheme?: UnlistedSchemeInfo | null;
 }
 
 const QUESTION_CUE_RE =
@@ -576,6 +594,270 @@ function buildDiscoverySchemeBullets(
   return { bullets, chips };
 }
 
+const EXTERNAL_INDIAN_STATES_RE =
+  /\b(?:maharashtra|odisha|orissa|jharkhand|karnataka|bihar|rajasthan|madhya\s+pradesh|gujarat|west\s+bengal|tamil\s+nadu|telangana|andhra\s+pradesh|kerala|assam|chhattisgarh|himachal\s*pradesh|uttarakhand|goa|tripura|manipur|meghalaya|mizoram|nagaland|sikkim|arunachal)\b|महाराष्ट्र|उड़ीसा|ओडिशा|झारखंड|कर्नाटक|बिहार|राजस्थान|मध्य\s*प्रदेश|गुजरात|पश्चिम\s*बंगाल|तमिलनाडु|तेलंगाना|आंध्र\s*प्रदेश|केरल|असम|छत्तीसगढ़|हिमाचल|उत्तराखंड/i;
+
+const KNOWN_UNLISTED_SCHEME_PHRASES_RE =
+  /(?:\b(?:majhi\s+)?ladki\s*bahin\b|\bkalia\b|\bsubhadra\b|\bmaiya\s*samman\b|\bgruha\s*lakshmi\b|\bgriha\s*lakshmi\b|\bgruha\s*jyothi\b|\byuva\s*nidhi\b|\blakshmir\s*bhandar\b|\brythu\s*(?:bandhu|bharosa)\b|\bamma\s*vodi\b|\bmahatari\s*vandana\b|\bkanyashree\b|\brupashree\b|\byuvashree\b|\bchiranjeevi\b|\bkalaignar\s*magalir\b|\babua\s*awas\b|\bbhamashah\b|लड़की\s*बहिन|माझी\s*लड़की|कालिया\s*योजना|सुभद्रा\s*योजना|मइया\s*सम्मान|मैया\s*सम्मान|गृह\s*लक्ष्मी|लक्ष्मी\s*भंडार|महतारी\s*वंदना|रायथु\s*बंधु|अबुआ\s*आवास)/i;
+
+const UNLISTED_SCHEME_SUFFIX_RE =
+  /(?:\byojana\b|\byojna\b|\bscheme\b|\bsamman\b|\babhiyan\b|\bmission\b|\bbandhu\b|\bbhandar\b|\bniwas\b|योजना|सम्मान|अभियान|वंदना|भंडार|बंधु)/i;
+
+const UNLISTED_STOP_TOKENS = new Set([
+  "pm", "cm", "pradhan", "mantri", "pradhanmantri", "mukhyamantri", "chief", "minister",
+  "govt", "government", "sarkar", "sarkari", "सरकार", "सरकारी", "yojana", "yojna",
+  "yojanayein", "yojnaon", "scheme", "schemes", "योजना", "योजनाएं", "योजनाओं",
+  "ke", "baare", "bare", "mein", "me", "ka", "ki", "ko", "se", "hai", "hain", "ho", "h",
+  "kya", "batao", "bataiye", "bataen", "samjhao", "details", "detail", "info", "information",
+  "about", "tell", "show", "give", "list", "check", "eligible", "eligibility", "qualify",
+  "for", "of", "in", "on", "the", "this", "that", "am", "i", "my", "please", "plz",
+  "new", "all", "best", "top", "available", "what", "which", "how", "where", "when", "can",
+  "farmer", "farmers", "kisan", "kisanon", "किसान", "किसानों", "कृषि", "agriculture",
+  "student", "students", "chhatra", "छात्र", "छात्रों", "विद्यार्थी", "scholarship", "छात्रवृत्ति",
+  "woman", "women", "girl", "girls", "mahila", "mahilaon", "महिला", "महिलाओं", "बालिका", "बेटी",
+  "senior", "seniors", "citizen", "citizens", "elderly", "old", "age", "bujurg", "बुजुर्ग", "वरिष्ठ",
+  "labour", "labor", "laborer", "worker", "workers", "shramik", "श्रमिक", "मजदूर", "मज़दूर",
+  "disabled", "divyang", "दिव्यांग", "pension", "पेंशन", "loan", "लोन", "ऋण", "health", "स्वास्थ्य",
+  "housing", "awas", "आवास", "benefits", "benefit", "लाभ", "documents", "docs", "दस्तावेज़", "कागज़",
+  "delhi", "दिल्ली", "haryana", "हरियाणा", "up", "uttar", "pradesh", "उत्तर", "प्रदेश",
+  "punjab", "पंजाब", "central", "केंद्र", "india", "भारत", "state", "राज्य", "other", "अन्य",
+  "maharashtra", "महाराष्ट्र", "odisha", "orissa", "उड़ीसा", "ओडिशा", "jharkhand", "झारखंड",
+  "karnataka", "कर्नाटक", "bihar", "बिहार", "rajasthan", "राजस्थान", "madhya", "gujarat", "गुजरात",
+  "west", "bengal", "बंगाल", "tamil", "nadu", "telangana", "andhra", "kerala", "assam",
+  "chhattisgarh", "himachal", "uttarakhand", "goa", "पात्र", "हूँ", "हूं", "मुझे", "मिलेगी",
+  "के", "लिए", "बारे", "में", "बताओ", "बताएं", "बताइए", "क्या", "कौन", "सी", "सभी", "नई", "कोई",
+]);
+
+function inferUnlistedTopicCategory(text: string): {
+  key: string;
+  labelHi: string;
+  labelEn: string;
+} | null {
+  const existing = getCategoryKeywords(text);
+  if (existing) return existing;
+  const lower = text.toLowerCase();
+  if (/(?:ladki|bahin|behna|maiya|subhadra|lakshmi|vandana|mahatari|magalir|kanyashree|rupashree|bhandar|nari|लड़की|बहिन|मइया|मैया|सुभद्रा|लक्ष्मी|वंदना)/i.test(lower)) {
+    return { key: "women", labelHi: "महिला व परिवार कल्याण", labelEn: "Women & Family Welfare" };
+  }
+  if (/(?:kalia|rythu|krishak|कालिया|रायथु)/i.test(lower)) {
+    return { key: "agriculture", labelHi: "किसान व कृषि", labelEn: "Farmer & Agriculture" };
+  }
+  if (/(?:chiranjeevi|swasthya|arogya|चिरंजीवी)/i.test(lower)) {
+    return { key: "health", labelHi: "स्वास्थ्य व बीमा", labelEn: "Health & Medical" };
+  }
+  if (/(?:abua|indiram|gruha\s*jyothi|अबुआ)/i.test(lower)) {
+    return { key: "housing", labelHi: "आवास व घरेलू सहायता", labelEn: "Housing & Household" };
+  }
+  if (/(?:yuva|yuvashree|shiksha|vidya|युवा)/i.test(lower)) {
+    return { key: "education", labelHi: "युवा व शिक्षा", labelEn: "Youth & Education" };
+  }
+  return null;
+}
+
+function extractCleanUnlistedSchemeName(raw: string): string {
+  let clean = scrubCitizenPII(sanitizePlainTextOutput(raw))
+    .replace(/[?？!।]+$/g, "")
+    .replace(
+      /\b(?:ke\s+baare\s+mein(?:\s+batao|\s+bataiye)?|kya\s+hai|kaise\s+(?:apply|milta|bhare)|batao|bataiye|tell\s+me\s+about|am\s+i\s+eligible\s+for|qualify\s+for|eligibility\s+for|details\s+of|information\s+on)\b/gi,
+      " "
+    )
+    .replace(
+      /के\s+बारे\s+में(?:\s+बताओ|\s+बताएं|\s+बताइए)?|क्या\s+मैं.*(?:के\s+लिए\s+पात्र|eligible)\s*(?:हूँ|हूं)?|पात्र\s*(?:हूँ|हूं)|बताओ|बताएं|बताइए/gi,
+      " "
+    )
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (clean.length > 72) clean = clean.slice(0, 72).trim();
+  return clean || "यह योजना / Requested Scheme";
+}
+
+/**
+ * Detects queries about named welfare schemes outside the curated 519-scheme catalog
+ * and 31 redirect traps without misfiring on routine intake turns or generic category Q&A.
+ */
+export function detectUnlistedSchemeQuery(
+  text: string,
+  allSchemes: Scheme[]
+): { queriedName: string; isExternalState: boolean; topicKey?: string } | null {
+  const clean = normalizeQuestionText(text);
+  if (!clean || clean.length < 4) return null;
+
+  // Routine greetings / confirmations / direct action triggers
+  if (/^(?:hi|hello|namaste|नमस्ते|हाँ|हा|yes|ok|no|नहीं|skip|show\s+schemes)$/i.test(clean)) {
+    return null;
+  }
+  if (PERSONAL_SELF_PROFILE_RE.test(clean)) return null;
+  if (detectAppQuestionTopic(clean)) return null;
+  if (detectSchemeRedirect(clean)) return null;
+  if (detectTargetScheme(clean, allSchemes)) return null;
+
+  const isKnownUnlistedPhrase = KNOWN_UNLISTED_SCHEME_PHRASES_RE.test(clean);
+  const hasSchemeNamingSuffix = UNLISTED_SCHEME_SUFFIX_RE.test(clean);
+  const asksAboutNamedThing =
+    /(?:tell\s+me\s+about|am\s+i\s+eligible\s+for|qualify\s+for|details\s+(?:of|for)|ke\s+baare\s+mein|के\s+बारे\s+में)\s+[a-z\u0900-\u097F]/i.test(
+      clean
+    );
+
+  if (!isKnownUnlistedPhrase && !hasSchemeNamingSuffix && !asksAboutNamedThing) {
+    return null;
+  }
+
+  const normalizedWords = clean
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const distinctiveTokens = normalizedWords.filter(
+    (tok) => tok.length >= 3 && !UNLISTED_STOP_TOKENS.has(tok)
+  );
+
+  // Generic discovery like "UP में किसानों की योजनाएं बताओ" or "Schemes for women" yields 0 distinctive tokens
+  if (!isKnownUnlistedPhrase && distinctiveTokens.length === 0) {
+    return null;
+  }
+
+  const isExternalState = EXTERNAL_INDIAN_STATES_RE.test(clean);
+  const topic = inferUnlistedTopicCategory(clean);
+
+  return {
+    queriedName: extractCleanUnlistedSchemeName(clean),
+    isExternalState,
+    topicKey: topic?.key,
+  };
+}
+
+function matchesTopicKeywords(scheme: Scheme, topicKey: string): boolean {
+  const hay = `${scheme.category || ""} ${scheme.name.en} ${scheme.name.hi} ${scheme.benefit.summary_en} ${scheme.benefit.summary_hi}`.toLowerCase();
+  if (topicKey === "agriculture") return /agricult|farmer|kisan|कृषि|किसान|crop|fasal/.test(hay);
+  if (topicKey === "education") return /educat|scholar|student|विद्यार्थी|छात्र|पढ़ाई|youth|yuva/.test(hay);
+  if (topicKey === "women") return /women|girl|mahila|widow|ladli|kanya|sukanya|matru|महिला|बेटी|बालिका|मातृ|सुकन्या/.test(hay);
+  if (topicKey === "pension") return /pension|senior|old age|vridha|पेंशन|वृद्ध|वरिष्ठ/.test(hay);
+  if (topicKey === "health") return /health|medical|hospital|ayushman|स्वास्थ्य|आयुष्मान/.test(hay);
+  if (topicKey === "housing") return /housing|shelter|awas|आवास/.test(hay);
+  if (topicKey === "employment") return /employ|skill|msme|loan|mudra|vendor|svanidhi|व्यापार|रोजगार/.test(hay);
+  if (topicKey === "labour") return /labour|labor|bocw|shram|worker|श्रमिक|मज़दूर/.test(hay);
+  if (topicKey === "divyang") return /divyang|disab|दिव्यांग/.test(hay);
+  return false;
+}
+
+export function buildUnlistedSchemeFallback(input: {
+  message: string;
+  language: "hi" | "en";
+  allSchemes: Scheme[];
+  currentProfile?: Partial<UserProfile> | null;
+}): ChatbotQaAnswer | null {
+  const detected = detectUnlistedSchemeQuery(input.message, input.allSchemes);
+  if (!detected) return null;
+
+  const { language, allSchemes, currentProfile } = input;
+  const userState = currentProfile?.state?.toLowerCase();
+  const isCoveredUserState = Boolean(
+    userState && userState !== "other" && userState !== "central"
+  );
+
+  // For external-state schemes (e.g. Maharashtra/Odisha), prefer Pan-India Central alternatives
+  // unless user explicitly selected a covered state in profile.
+  let pool = allSchemes;
+  if (detected.isExternalState && !isCoveredUserState) {
+    const centralOnly = allSchemes.filter(
+      (s) => (s.jurisdiction || s.state || "central").toLowerCase() === "central"
+    );
+    if (centralOnly.length >= 2) pool = centralOnly;
+  } else if (isCoveredUserState && userState) {
+    const statePlusCentral = allSchemes.filter((s) => {
+      const jur = (s.jurisdiction || s.state || "central").toLowerCase();
+      return jur === userState || jur === "central";
+    });
+    if (statePlusCentral.length >= 2) pool = statePlusCentral;
+  }
+
+  const msgTokens = input.message
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !UNLISTED_STOP_TOKENS.has(w));
+
+  const scored = pool
+    .map((scheme) => {
+      let score = 0;
+      const jur = (scheme.jurisdiction || scheme.state || "central").toLowerCase();
+      if (detected.topicKey && matchesTopicKeywords(scheme, detected.topicKey)) {
+        score += 6;
+      }
+      if (isCoveredUserState && jur === userState) score += 4;
+      else if (jur === "central") score += 3;
+      if (scheme.scale === "Major") score += 2;
+      if (scheme.confidence === "verified") score += 1;
+
+      const hay = `${scheme.name.en} ${scheme.name.hi} ${scheme.benefit.summary_en}`.toLowerCase();
+      for (const tok of msgTokens) {
+        if (hay.includes(tok)) score += 1;
+      }
+      return { scheme, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const selected: UnlistedSchemeAlternative[] = [];
+  const seenIds = new Set<string>();
+  for (const item of scored) {
+    if (seenIds.has(item.scheme.id)) continue;
+    seenIds.add(item.scheme.id);
+    selected.push({
+      id: item.scheme.id,
+      ...(item.scheme.scheme_code ? { scheme_code: item.scheme.scheme_code } : {}),
+      ...(item.scheme.jurisdiction ? { jurisdiction: item.scheme.jurisdiction } : {}),
+      ...(item.scheme.state ? { state: item.scheme.state } : {}),
+      name: { hi: item.scheme.name.hi, en: item.scheme.name.en },
+      benefit: {
+        summary_hi: item.scheme.benefit.summary_hi,
+        summary_en: item.scheme.benefit.summary_en,
+      },
+    });
+    if (selected.length >= 3) break;
+  }
+
+  const officialPortalUrl = ensureSafeHttpUrl("https://www.myscheme.gov.in/");
+  const bullets =
+    language === "hi"
+      ? [
+          `**सत्यापित डेटाबेस सूचना:** '${detected.queriedName}' अभी LokSaathi के वेरिफाइड डेटाबेस में शामिल नहीं है — इसलिए हम कोई अनुमानित नियम या राशि नहीं दिखा रहे हैं।`,
+          `**आधिकारिक सरकारी पोर्टल:** केंद्र व राज्यों की सभी योजनाओं की पुष्टि केवल ${officialPortalUrl} या नजदीकी जन सेवा केंद्र (CSC) / सरल केंद्र / CFC पर करें।`,
+          `**दलाल-मुक्त सुरक्षा:** आधिकारिक जांच ₹0 निःशुल्क है — किसी अनजान एजेंट को पैसे या OTP न दें (हेल्पलाइन: 1930)।`,
+        ]
+      : [
+          `**Catalog Notice:** '${detected.queriedName}' is not yet in LokSaathi's verified database — zero unverified rules or amounts are guessed.`,
+          `**Verify Officially:** Check genuine status strictly on ${officialPortalUrl} or at your nearest CSC / Jan Seva Kendra / Saral Kendra / CFC.`,
+          `**Zero-Middleman Reminder:** Official verification costs ₹0 — never pay agents or share OTPs (Helpline: 1930).`,
+        ];
+
+  const chips = [
+    ...(selected[0]
+      ? [
+          language === "hi"
+            ? `${selected[0].scheme_code || selected[0].id} के दस्तावेज़ व लाभ बताएं`
+            : `Details for ${selected[0].scheme_code || selected[0].id}`,
+        ]
+      : []),
+    language === "hi" ? "सभी उपयुक्त योजनाएं खोजें" : "Discover all eligible schemes",
+    language === "hi" ? "नया शुरू करें" : "Start Fresh",
+  ];
+
+  return {
+    intent: "scheme_qa",
+    answer: formatBulletResponse(bullets),
+    chips,
+    targetScheme: null,
+    schemeRedirect: null,
+    unlistedScheme: {
+      queriedName: detected.queriedName,
+      officialPortalUrl,
+      ...(detected.topicKey ? { categoryTopicHint: detected.topicKey } : {}),
+      alternatives: selected,
+    },
+  };
+}
+
 /**
  * Classifies whether the citizen is asking an App Q&A, an informational Scheme Q&A,
  * a personal eligibility check ("Am I eligible for PM-KISAN?"), or continuing progressive intake.
@@ -591,22 +873,31 @@ export function classifyChatbotMessageIntent(input: {
   const trimmed = normalizeQuestionText(message);
   if (!trimmed) return "intake";
 
-  // 1. Explicit App feature / privacy / scanner / offline / help / off-topic question
+  // 1. Discontinued / viral fake scheme redirect traps supersede form/app guesses unless strictly LokSaathi app query
+  if (detectSchemeRedirect(trimmed)) {
+    return "scheme_qa";
+  }
+
+  // 2. Explicit App feature / privacy / scanner / offline / help / off-topic question
   const appTopic = detectAppQuestionTopic(trimmed);
   if (appTopic) return "app_qa";
 
-  // 2. Viral scam / discontinued redirect traps are always treated cleanly by the redirect path unless pure info
+  // 3. Preserve active Deep-Verification answer turns unless user asked an explicit app/redirect Q&A above
+  if (auditMode === "deep_verify" && expectedField) {
+    return "eligibility_check";
+  }
+
   const hasQuestionCue = QUESTION_CUE_RE.test(trimmed);
   const asksPersonalEligibility = PERSONAL_ELIGIBILITY_RE.test(trimmed);
   const givesSelfDemographics = PERSONAL_SELF_PROFILE_RE.test(trimmed);
 
-  // Preserve Test Case D: "क्या मैं पीएम किसान योजना के लिए पात्र हूँ?" / "Kya main PM-Kisan ke liye eligible hoon?"
-  if (asksPersonalEligibility) {
-    return "eligibility_check";
+  // 4. Explicit unlisted scheme name query (works even without trailing '?' e.g. "Ladki Bahin Yojana महाराष्ट्र")
+  if (detectUnlistedSchemeQuery(trimmed, allSchemes)) {
+    return "scheme_qa";
   }
 
-  // Never interrupt an active Deep-Verification question/answer turn unless it's clearly an app Q&A above
-  if (auditMode === "deep_verify" && expectedField) {
+  // Preserve Test Case D: "क्या मैं पीएम किसान योजना के लिए पात्र हूँ?" / "Kya main PM-Kisan ke liye eligible hoon?"
+  if (asksPersonalEligibility) {
     return "eligibility_check";
   }
 
@@ -644,27 +935,14 @@ export function answerLokSaathiQuestion(input: {
   language: "hi" | "en";
   allSchemes: Scheme[];
   llmAnswerText?: string;
+  currentProfile?: Partial<UserProfile> | null;
 }): ChatbotQaAnswer | null {
-  const { message, language, allSchemes, llmAnswerText } = input;
+  const { message, language, allSchemes, llmAnswerText, currentProfile } = input;
   const cleanMsg = normalizeQuestionText(message);
   if (!cleanMsg) return null;
 
-  // 1. Check discontinued / fake viral trap first
+  // 1. Check discontinued / fake viral trap BEFORE app topic so fake-scheme queries never miss their warning
   const redirectHit = detectSchemeRedirect(cleanMsg);
-  const appTopic = detectAppQuestionTopic(cleanMsg);
-
-  if (appTopic) {
-    const { bullets, chips } = getAppQaBullets(appTopic, language);
-    return {
-      intent: "app_qa",
-      topic: appTopic,
-      answer: formatBulletResponse(bullets),
-      chips,
-      targetScheme: null,
-      schemeRedirect: null,
-    };
-  }
-
   if (redirectHit) {
     const title = language === "hi" ? redirectHit.alert_title_hi : redirectHit.alert_title_en;
     const msg = language === "hi" ? redirectHit.alert_message_hi : redirectHit.alert_message_en;
@@ -715,6 +993,19 @@ export function answerLokSaathiQuestion(input: {
     };
   }
 
+  const appTopic = detectAppQuestionTopic(cleanMsg);
+  if (appTopic) {
+    const { bullets, chips } = getAppQaBullets(appTopic, language);
+    return {
+      intent: "app_qa",
+      topic: appTopic,
+      answer: formatBulletResponse(bullets),
+      chips,
+      targetScheme: null,
+      schemeRedirect: null,
+    };
+  }
+
   // 2. Single target scheme informational query
   const targetScheme = detectTargetScheme(cleanMsg, allSchemes);
   if (targetScheme) {
@@ -740,7 +1031,18 @@ export function answerLokSaathiQuestion(input: {
     };
   }
 
-  // 3. State / category discovery question
+  // 3. Dedicated Unlisted Scheme Fallback (when citizen names a scheme not in our 519 catalog or 31 redirects)
+  const unlisted = buildUnlistedSchemeFallback({
+    message: cleanMsg,
+    language,
+    allSchemes,
+    currentProfile,
+  });
+  if (unlisted) {
+    return unlisted;
+  }
+
+  // 4. State / category discovery question
   const discovery = buildDiscoverySchemeBullets(cleanMsg, allSchemes, language);
   if (discovery) {
     return {

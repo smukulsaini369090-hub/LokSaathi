@@ -104,4 +104,59 @@ describe("Sprint 3: WhatsApp Sharing, OpenGraph Metadata, Canonicals & Touch Tar
 
     expect(screen.getByText(/31 March 2027/)).toBeInTheDocument();
   });
+
+  it("uses NEXT_PUBLIC_SITE_URL dynamically across WhatsApp shares and Anti-Dalal links", async () => {
+    const { resolveAntiDalalInfo } = await import("@/lib/anti-dalal");
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://citizen.example.org/");
+    try {
+      const info = resolveAntiDalalInfo(sampleScheme, "en");
+      expect(info.whatsappShareText).toContain("https://citizen.example.org/schemes/pm-kisan");
+      expect(info.whatsappShareText).not.toContain("lok-saathi.vercel.app");
+
+      render(
+        <LanguageProvider>
+          <SchemeCard
+            language="en"
+            match={{
+              scheme: sampleScheme,
+              match_confidence: "high",
+              match_reason_hi: "पात्र",
+              match_reason_en: "Eligible",
+              missing_fields: [],
+            }}
+          />
+        </LanguageProvider>
+      );
+      fireEvent.click(screen.getByRole("button", { name: /Share on WhatsApp/i }));
+      const sharedUrl = decodeURIComponent(String(openSpy.mock.calls[0][0]));
+      expect(sharedUrl).toContain("https://citizen.example.org/schemes/pm-kisan");
+      expect(sharedUrl).not.toContain("lok-saathi.vercel.app");
+    } finally {
+      openSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("loads bundled local Noto Sans Devanagari fonts and keeps bilingual OG copy with ASCII fallback", async () => {
+    const { readFileSync } = await import("fs");
+    const { join } = await import("path");
+    const ogSrc = readFileSync(join(process.cwd(), "app/schemes/[id]/opengraph-image.tsx"), "utf-8");
+    const ogLibSrc = readFileSync(join(process.cwd(), "lib/og-card.ts"), "utf-8");
+    expect(`${ogSrc}\n${ogLibSrc}`).toContain("NotoSansDevanagari");
+    expect(ogSrc).not.toContain("https://fonts.googleapis.com");
+    expect(ogSrc).not.toContain("https://fonts.gstatic.com");
+
+    const { getBundledDevanagariFonts, prepareOgCardCopy } = await import("@/lib/og-card");
+    expect(getBundledDevanagariFonts().length).toBeGreaterThanOrEqual(2);
+
+    const dlCopy = prepareOgCardCopy("DL-001", true);
+    expect(dlCopy.titlePrimary).toMatch(/[\u0900-\u097F]/);
+    expect(dlCopy.titleSecondary).toMatch(/[A-Za-z]/);
+
+    // Graceful ASCII fallback when Devanagari fonts are flagged unavailable
+    const fallbackCopy = prepareOgCardCopy("DL-001", false);
+    expect(fallbackCopy.titlePrimary).not.toMatch(/[\u0900-\u097F]/);
+    expect(fallbackCopy.titlePrimary.length).toBeGreaterThan(3);
+  });
 });

@@ -59,6 +59,19 @@ describe("PWA Service Worker Build Config & Runtime Caching Rules (app/sw.ts)", 
     const csp = rootRule?.headers.find((h) => h.key === "Content-Security-Policy")?.value || "";
     expect(csp).toContain("worker-src 'self'");
     expect(csp).not.toContain("'unsafe-eval'");
+
+    const apiWildcardIdx = headers.findIndex((h) => h.source === "/api/(.*)");
+    const apiSchemesIdx = headers.findIndex((h) => h.source === "/api/schemes");
+    expect(apiWildcardIdx).toBeGreaterThanOrEqual(0);
+    expect(apiSchemesIdx).toBeGreaterThan(apiWildcardIdx);
+    const wildcardCache =
+      headers[apiWildcardIdx]?.headers.find((h) => h.key === "Cache-Control")?.value || "";
+    const schemesCache =
+      headers[apiSchemesIdx]?.headers.find((h) => h.key === "Cache-Control")?.value || "";
+    expect(wildcardCache).toContain("no-store");
+    expect(wildcardCache).toContain("private");
+    expect(schemesCache).toContain("public");
+    expect(schemesCache).not.toContain("no-store");
   });
 
   it("places explicit /packs/ (maxEntries 48) and /api/schemes (maxEntries 24) rules BEFORE defaultCache without localStorage usage", async () => {
@@ -92,18 +105,22 @@ describe("PWA Service Worker Build Config & Runtime Caching Rules (app/sw.ts)", 
     );
     expect(defaultIdx).toBeGreaterThan(0);
 
-    // Private API routes MUST match NetworkOnly (never cached)
+    // Private API routes MUST match NetworkOnly (even on GET and via PRIVATE_API_PREFIXES)
+    expect(swSrc).toContain('"/api/voice-transcribe"');
     for (const privPath of [
       "https://loksaathi.test/api/doc-explain",
       "https://loksaathi.test/api/voice-process",
+      "https://loksaathi.test/api/voice-transcribe",
       "https://loksaathi.test/api/verify-key",
       "https://loksaathi.test/api/scheme-match",
       "https://loksaathi.test/api/health",
     ]) {
-      const idx = findMatchingRuleIndex(privPath, "POST");
-      expect(idx).toBeGreaterThanOrEqual(0);
-      expect(idx).toBeLessThan(defaultIdx);
-      expect(config.runtimeCaching[idx].handler).toBeInstanceOf(MockNetworkOnly);
+      for (const method of ["POST", "GET"]) {
+        const idx = findMatchingRuleIndex(privPath, method);
+        expect(idx).toBeGreaterThanOrEqual(0);
+        expect(idx).toBeLessThan(defaultIdx);
+        expect(config.runtimeCaching[idx].handler).toBeInstanceOf(MockNetworkOnly);
+      }
     }
 
     // /packs/manifest.json MUST precede defaultCache with NetworkFirst (<=4s timeout)

@@ -25,6 +25,7 @@ import {
   answerLokSaathiQuestion,
   classifyChatbotMessageIntent,
   type ChatbotQuestionIntent,
+  type UnlistedSchemeInfo,
 } from "@/lib/chatbot-qa";
 import {
   auditSchemeDeeply,
@@ -90,6 +91,7 @@ export interface IntakeStateMachineOutput {
   adaptive_next?: AdaptiveNextQuestion | null;
   tiered_summary?: TieredSchemeResults["totals"] | null;
   scheme_redirect?: SchemeRedirectEntry | null;
+  unlisted_scheme?: UnlistedSchemeInfo | null;
   intent?: ChatbotQuestionIntent;
 }
 
@@ -610,9 +612,11 @@ export function runIntakeStateMachine(
       language,
       allSchemes,
       llmAnswerText: llmResult?.next_question,
+      currentProfile: baseProfile,
     });
     if (qaHit) {
       const currentMatches = matchSchemes(baseProfile, allSchemes);
+      const isRedirectFallbackOnly = Boolean(qaHit.schemeRedirect && !qaHit.targetScheme);
       return {
         intent: qaHit.intent,
         extracted_profile_updates: {},
@@ -622,10 +626,12 @@ export function runIntakeStateMachine(
           Array.isArray(llmResult?.suggested_chips) &&
           llmResult.suggested_chips.length > 0 &&
           qaHit.intent === "scheme_qa" &&
-          !qaHit.targetScheme
+          !qaHit.targetScheme &&
+          !qaHit.unlistedScheme &&
+          !qaHit.schemeRedirect
             ? llmResult.suggested_chips.slice(0, 4)
             : qaHit.chips,
-        expected_field: expectedField,
+        expected_field: isRedirectFallbackOnly || qaHit.unlistedScheme ? undefined : expectedField,
         is_profile_complete: false,
         needs_state_disambiguation: false,
         pending_fields: getPendingCoreFields(baseProfile),
@@ -640,6 +646,7 @@ export function runIntakeStateMachine(
           : null,
         eligibility_audit: null,
         scheme_redirect: qaHit.schemeRedirect,
+        unlisted_scheme: qaHit.unlistedScheme || null,
       };
     }
   }

@@ -63,7 +63,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/**/*": ["./data/packs/**/*", "./data/prompts/**/*", "./data/*.json"],
     "/schemes/[id]": ["./data/packs/**/*", "./data/*.json"],
-    "/schemes/[id]/opengraph-image": ["./data/packs/**/*", "./data/*.json"],
+    "/schemes/[id]/opengraph-image": ["./data/packs/**/*", "./data/*.json", "./data/fonts/**/*"],
     "/sitemap.xml": ["./data/packs/server-index.json", "./data/*.json"],
   },
   async headers() {
@@ -134,6 +134,15 @@ const nextConfig: NextConfig = {
           {
             key: "Cache-Control",
             value: "no-store, private, max-age=0",
+          },
+        ],
+      },
+      {
+        source: "/api/schemes",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=0, s-maxage=60, stale-while-revalidate=300, must-revalidate",
           },
         ],
       },

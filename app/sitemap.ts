@@ -1,42 +1,42 @@
 import type { MetadataRoute } from "next";
 import { getSitemapEntriesFast } from "@/lib/schemes-loader";
-
-const BASE_URL = "https://lok-saathi.vercel.app";
+import { getSiteUrl } from "@/lib/site-url";
 
 export default function sitemap(): MetadataRoute.Sitemap {
+  const baseUrl = getSiteUrl();
   const staticRoutes: MetadataRoute.Sitemap = [
     {
-      url: BASE_URL,
+      url: baseUrl,
       changeFrequency: "weekly",
       priority: 1,
     },
     {
-      url: `${BASE_URL}/schemes`,
+      url: `${baseUrl}/schemes`,
       changeFrequency: "daily",
       priority: 0.9,
     },
     {
-      url: `${BASE_URL}/document`,
+      url: `${baseUrl}/document`,
       changeFrequency: "monthly",
       priority: 0.8,
     },
     {
-      url: `${BASE_URL}/saved`,
+      url: `${baseUrl}/saved`,
       changeFrequency: "monthly",
       priority: 0.6,
     },
     {
-      url: `${BASE_URL}/help`,
+      url: `${baseUrl}/help`,
       changeFrequency: "monthly",
       priority: 0.7,
     },
     {
-      url: `${BASE_URL}/terms`,
+      url: `${baseUrl}/terms`,
       changeFrequency: "monthly",
       priority: 0.5,
     },
     {
-      url: `${BASE_URL}/privacy`,
+      url: `${baseUrl}/privacy`,
       changeFrequency: "monthly",
       priority: 0.5,
     },
@@ -44,7 +44,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   const schemes = getSitemapEntriesFast();
   const schemeRoutes: MetadataRoute.Sitemap = schemes.map((scheme) => ({
-    url: `${BASE_URL}/schemes/${scheme.id}`,
+    url: `${baseUrl}/schemes/${scheme.id}`,
     lastModified: scheme.last_verified ? new Date(scheme.last_verified) : undefined,
     changeFrequency: "monthly",
     priority: 0.7,

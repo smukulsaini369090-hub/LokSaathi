@@ -13,6 +13,7 @@ declare const self: any;
 const PRIVATE_API_PREFIXES = [
   "/api/doc-explain",
   "/api/voice-process",
+  "/api/voice-transcribe",
   "/api/verify-key",
   "/api/scheme-match",
   "/api/health",

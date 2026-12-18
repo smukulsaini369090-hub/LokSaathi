@@ -29,7 +29,8 @@ function translateDocLabelLightweight(doc: string, language: "hi" | "en"): strin
   if (!clean) return "";
   if (language === "en") return clean;
   const lower = clean.toLowerCase();
-  if (/[^\x00-\x7F]/.test(clean) && !lower.includes("aadhaar")) return clean;
+  const hasNonAscii = Array.from(clean).some((ch) => ch.charCodeAt(0) > 0x7f);
+  if (hasNonAscii && !lower.includes("aadhaar")) return clean;
   if (lower.includes("aadhaar") || lower.includes("aadhar")) return "आधार कार्ड";
   if (lower.includes("domicile") || lower.includes("residence")) return "निवास प्रमाण पत्र";
   if (lower.includes("income")) return "आय प्रमाण पत्र";

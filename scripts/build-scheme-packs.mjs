@@ -23,11 +23,14 @@ function buildLabelTranslator(labelsJson) {
     const clean = (docString || "").trim();
     if (!clean) return "";
 
+    const isAsciiOrRupee = (text) =>
+      Array.from(text).every((ch) => ch.charCodeAt(0) <= 0x7f || ch === "\u20b9");
+
     if (language === "hi") {
       const lower = clean.toLowerCase();
       if (hiMap[lower]) return hiMap[lower];
       if (extraHiMap[lower]) return extraHiMap[lower];
-      if (/^[\x00-\x7F\u20B9]+$/.test(clean)) {
+      if (isAsciiOrRupee(clean)) {
         if (lower.includes("aadhaar")) return `आधार कार्ड (${clean})`;
         if (lower.includes("domicile") || lower.includes("residence"))
           return `निवास प्रमाण पत्र (${clean})`;
@@ -46,7 +49,7 @@ function buildLabelTranslator(labelsJson) {
     if (enMap[clean]) return enMap[clean];
 
     const norm = clean.toLowerCase();
-    if (/^[\x00-\x7F\u20B9]+$/.test(clean)) return clean;
+    if (isAsciiOrRupee(clean)) return clean;
     if (norm.includes("आधार")) return "Aadhaar Card";
     if (norm.includes("आय प्रमाण")) return "Income Certificate";
     if (norm.includes("निवास") || norm.includes("अधिवास"))

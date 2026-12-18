@@ -461,7 +461,7 @@ export function sanitizeExternalText(input, maxLen = 140) {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/[[\]<>`*_]/g, "")
     .replace(/@+/g, "(at)")
-    .replace(/[\r\n\t\u0000-\u001f\u007f]+/g, " ")
+    .replace(/[\r\n\t]+|\p{Cc}+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
   return noMarkdownOrControl.slice(0, maxLen);
@@ -475,7 +475,7 @@ export function sanitizeExternalText(input, maxLen = 140) {
 export function sanitizeExternalUrl(rawUrl, maxLen = 200) {
   return String(rawUrl ?? "")
     .replace(/<[^>]*>?/g, "")
-    .replace(/[[\]()<>`"'\\\r\n\t\u0000-\u001f\u007f\s]+/g, "")
+    .replace(/[[\]()<>`"'\\\r\n\t\s]+|\p{Cc}+/gu, "")
     .replace(/@+/g, "(at)")
     .slice(0, maxLen);
 }

@@ -1,296 +1,73 @@
-# LokSaathi — Locked Architecture
-> **Status: LOCKED ✅** | Locked: 2026-11-24 | Decision Gate: PASSED
+# LokSaathi — System Architecture (v1.0)
 
-## Product
+> **₹0 Infrastructure · Bilingual (`hi` / `en`) · Offline-First PWA · Deterministic Statutory Engine**
 
-**LokSaathi** ("People's Helper") — A Hindi-first PWA that helps Indian citizens discover government scheme eligibility and understand government documents through conversational AI, multimodal document scanning, and a zero-hallucination curated data layer.
+## 1. Product Purpose & Core Principles
 
-**Anti-goal:** This is NOT a general-purpose government information portal. It is a hyper-focused eligibility assistant and document explainer for low-digital-literacy Bharat users.
+**LokSaathi ("People's Helper")** is a privacy-first Progressive Web App for Indian citizens (especially elderly, rural, and first-time smartphone users) to discover government welfare eligibility, perform criterion-by-criterion Deep Verification against scheme rules, understand official notices/forms cleanly, and avoid middleman (`dalal`) fraud.
 
----
-
-## Locked Decisions (from Decision Gate 2026-11-24)
-
-### Decision 1 — Target Geography & Language
-- **Phase 1 States:** Delhi, Haryana, Uttar Pradesh + All-India Central Schemes
-- **Primary Language:** Hindi-first (Devanagari script + Hinglish voice comprehension)
-- **Secondary Language:** English (toggle, Phase 1)
-- **i18n Architecture:** i18n-ready from Day 1 so Marathi/Tamil/Bengali plug in cleanly in Phase 2
-- **Locale codes in use:** `hi`, `en` (Phase 1); `mr`, `ta`, `te`, `bn`, `gu`, `kn` (Phase 2 slots reserved)
-
-### Decision 2 — UX Paradigm
-- **Hybrid UX:** Voice is the hero input for profiling (large mic button, primary CTA)
-- **Visual navigation:** Large high-contrast tap-cards, quick-select chips (not dropdowns)
-- **iOS Safari fallback:** Web Speech API → typed fallback with Devanagari keyboard
-- **No purely form-based profiling** in MVP
-
-### Decision 3 — API Budget
-- **Hard ceiling:** $0–$10/month during MVP phase
-- **Model routing:** Gemini 2.0 Flash exclusively in Phase 1 (cost + speed)
-- **Cost controls:**
-  - Client-side image compression to ≤800KB before API call
-  - Aggressive server-side response caching (Upstash Redis, 1-hour TTL for scheme responses)
-  - Per-IP rate limiting: 20 AI calls/hour/IP (Upstash middleware)
-  - Per-session rate limiting: 50 AI calls/day/session-token
-  - Gemini Flash input pricing: ~$0.075/1M tokens → 100 DAU × 5 calls × 500 tokens ≈ $0.019/day
-- **Upgrade trigger:** If DAU > 500, apply for Google for Startups / AI for Social Good credits
-
-### Decision 4 — Data Freshness
-- **Phase 1:** Manual curation only
-- **Seed dataset:** 25–30 verified schemes from myscheme.gov.in + official .gov.in portals
-- **Coverage:** Top Central schemes + Delhi/Haryana/UP state-specific schemes
-- **Verification:** Each JSON entry manually verified, `last_verified` date stamped
-- **Live grounding:** Optional Gemini Google Search grounding for real-time URL/rule spot-checks
-- **Phase 2:** Automated GitHub Actions weekly scraper + human review PR queue
-
-### Decision 5 — Auth
-- **Phase 1:** Zero auth. Anonymous sessions only.
-- **Persistence:** `localStorage` for preferences/language; `IndexedDB` for saved scheme cards + profile
-- **Privacy:** No PII ever touches server storage. No cookies beyond session rate-limit token.
-- **Phase 2 trigger:** Only add phone OTP (NextAuth v5) when cross-device sync is a validated user request
+- **Zero-Hallucination Statutory Authority:** LLMs only parse citizen natural language and summarize document photos. Eligibility rules, exclusions, financial amounts, and official URLs come strictly from curated JSON datasets (`data/schemes/`) and deterministic rule engines (`lib/scheme-matcher.ts`, `lib/eligibility-core.ts`, `lib/scheme-verifier.ts`).
+- **₹0 Operational Ceiling:** No SQL database, no paid analytics, no user accounts/login, and optional BYOK + zero-card free-tier AI fallback cascade.
+- **DPDP Act 2023 Isolation:** Zero server storage of Aadhaar, PAN, Voter ID, bank account numbers, or raw document photos. Client-side Canvas pixel masking + server `scrubCitizenPII()` + 1-tap `eraseAllLocalUserData()`.
 
 ---
 
-## Tech Stack (Locked)
+## 2. Tech Stack
 
-```
-Layer             Technology                          Rationale
-─────────────────────────────────────────────────────────────────────────
-Frontend          Next.js 15 (App Router, TypeScript) RSC + Streaming, full-stack
-Styling           Tailwind CSS v4 + shadcn/ui          Accessible, WAI-ARIA, tiny CSS
-PWA               Serwist (Workbox fork, Next.js 15)   Modern SW, CacheFirst strategies
-AI SDK            @google/generative-ai (server-only)  Official SDK, structured JSON
-AI Model          Gemini 2.0 Flash (primary)           Cost: ~$0.075/1M tokens, fast
-                  Gemini 2.5 Pro (Phase 2 fallback)    Complex degraded-image parsing
-Voice In          Gemini Flash native audio input       Handles Hinglish/dialects natively
-                  Web Speech API (fallback)             iOS Safari + no-mic environments
-Voice Out         Web Speech API SpeechSynthesis        Zero cost, OS Hindi voices
-                  Google Cloud TTS Neural2 (Phase 2)   Higher quality voice output
-Database          Vercel Postgres (Neon)                Scheme metadata, free tier
-Cache             Upstash Redis                         Rate limiting, response cache
-Hosting           Vercel                                Edge network, free tier generous
-Analytics         Plausible (self-host or $9/mo)        Privacy-first, GDPR/DPDP OK
-i18n              next-intl                             Type-safe, App Router compatible
-─────────────────────────────────────────────────────────────────────────
-```
-
----
-
-## Data Architecture (Locked)
-
-```
-LAYER 1: Curated Ground-Truth JSON (eligibility authority)
-  /data/schemes/central/*.json    — 20 Central schemes
-  /data/schemes/state/delhi/      — 3–5 Delhi schemes
-  /data/schemes/state/haryana/    — 3–5 Haryana schemes
-  /data/schemes/state/up/         — 5–8 UP schemes
-  Schema: id, name{hi,en}, last_verified, source_url,
-          eligibility{must_match_all[], must_match_none[]},
-          benefit, documents_required[], apply_url, deadline, confidence
-
-LAYER 2: Deterministic Rule Engine (lib/scheme-matcher.ts)
-  Input:  UserProfile JSON
-  Output: SchemeMatch[] with match_reason[], missing_fields[]
-  Rule:   AI never computes eligibility — it only parses user language into profile
-
-LAYER 3: AI as Interpreter (Gemini Flash, server Route Handlers)
-  Jobs:   1) Parse natural language / audio → UserProfile JSON
-          2) Generate plain-language explanations of matches
-          3) Explain document photos in simple Hindi/English
-  NOT:    Inventing eligibility facts, URLs, income limits, deadlines
-
-LAYER 4: Gemini Google Search Grounding (optional, low-traffic)
-  When:   User asks about a scheme NOT in Layer 1
-  Output: Response tagged confidence:"web-grounded", source URL shown
-  Gate:   Only .gov.in sources accepted as authoritative
-```
-
----
-
-## Privacy Architecture (Locked — DPDP Act 2023 Compliant)
-
-```
-Document Upload Pipeline:
-  1. User photos document → Canvas API renders locally (browser only)
-  2. Client-side PII detection: Aadhaar (\d{4}\s\d{4}\s\d{4}) → blur middle 8 digits
-     PAN ([A-Z]{5}[0-9]{4}[A-Z]) → blur last 4 chars; phone → blur
-  3. Client-side compression: target ≤800KB (canvas.toBlob quality:0.8)
-  4. Redacted + compressed image → POST to /api/doc-explain
-  5. Server: processes in memory, calls Gemini, returns JSON, NO image stored
-  6. Architecturally: no DB write path exists for document images
-
-User Profile:
-  - Stored in IndexedDB only (browser-local)
-  - Never transmitted to server as a named entity
-  - Sent as anonymous JSON payload per API call
-
-Server Logs:
-  - No PII in logs (middleware strips query params containing personal fields)
-  - Rate-limit token: random UUID, no link to identity
-```
-
----
-
-## PWA Configuration (Locked)
-
-```
-Install:        Chrome Android — standard BeforeInstallPrompt
-                iOS Safari — animated "Add to Home Screen" guide (shown visit 2+)
-Manifest:       name:"LokSaathi", short_name:"LokSaathi"
-                theme_color: #1a56db (accessible blue)
-                icons: 192×192, 512×512, 512×512 maskable
-Service Worker: Serwist, strategies:
-                  App shell → CacheFirst
-                  /data/schemes/ → CacheFirst (versioned)
-                  /api/* → NetworkFirst (5s timeout → cached fallback)
-                  Images → CacheFirst + 30-day expiry
-Offline:        Saved scheme cards → IndexedDB → full offline access
-                AI features → graceful "No connection" message
-TWA:            /.well-known/assetlinks.json (Phase 2 Play Store)
-```
-
----
-
-## API Contracts (Locked)
-
-### POST /api/scheme-match
-```typescript
-// Request
-{
-  user_profile: {
-    state: "delhi" | "haryana" | "up" | "other",
-    age: number,
-    gender: "male" | "female" | "other",
-    occupation: string[],             // ["farmer", "small_farmer", "laborer", "student", ...]
-    annual_income_inr: number,
-    category: "general" | "obc" | "sc" | "st",
-    land_owned_acres?: number,
-    is_bpl?: boolean,
-    has_bank_account?: boolean,
-    is_disabled?: boolean,
-    is_minority?: boolean,
-    household_size?: number
-  },
-  language: "hi" | "en",
-  raw_voice_transcript?: string       // for context in explanation
-}
-// Response
-{
-  matched_schemes: Array<{
-    id: string,
-    name: string,
-    benefit_summary: string,          // in requested language, plain words
-    documents_required: string[],
-    apply_url: string,
-    match_confidence: "high" | "medium",
-    match_reason: string,             // why user qualifies, in plain language
-    last_verified: string             // ISO date
-  }>,
-  missing_fields: string[],           // profile fields that would unlock more matches
-  language_detected: "hi" | "en"
-}
-```
-
-### POST /api/doc-explain
-```typescript
-// Request
-{ image_base64: string, language: "hi" | "en" }
-// Response (streamed)
-{
-  document_type: string,
-  summary: string,
-  key_fields: Array<{ label: string, value: string, importance: "critical"|"normal" }>,
-  action_items: Array<{ task: string, deadline?: string, urgency: "high"|"medium"|"low" }>,
-  warnings: string[],
-  full_explanation: string
-}
-```
-
-### POST /api/voice-process
-```typescript
-// Request
-{ audio_base64: string, language_hint?: string, conversation_history: Array<{role:"user"|"model", text:string}> }
-// Response
-{
-  transcript: string,
-  intent: "scheme_query" | "doc_question" | "general_info",
-  extracted_profile_updates: Partial<UserProfile>,
-  next_question: string,
-  is_profile_complete: boolean
-}
-```
-
----
-
-## Folder Structure (Locked)
-
-```
-loksaathi/
-├── app/
-│   ├── layout.tsx
-│   ├── page.tsx                        # Home: 3 hero CTAs
-│   ├── schemes/
-│   │   ├── page.tsx                    # Scheme discovery (voice interview)
-│   │   └── [id]/page.tsx              # Scheme detail + share
-│   ├── document/
-│   │   └── page.tsx                    # Document scanner + explainer
-│   ├── saved/
-│   │   └── page.tsx                    # Offline saved scheme cards (IndexedDB)
-│   └── api/
-│       ├── scheme-match/route.ts
-│       ├── doc-explain/route.ts
-│       └── voice-process/route.ts
-├── components/
-│   ├── ui/                             # shadcn/ui base components
-│   ├── VoiceInterview.tsx
-│   ├── SchemeCard.tsx
-│   ├── DocumentScanner.tsx
-│   ├── EligibilityBadge.tsx
-│   └── LanguageSwitcher.tsx
-├── lib/
-│   ├── gemini.ts                       # Server-only Gemini client
-│   ├── scheme-matcher.ts               # Deterministic eligibility logic
-│   ├── redaction.ts                    # Client-side PII redaction
-│   ├── tts.ts                          # SpeechSynthesis wrapper
-│   ├── offline.ts                      # IndexedDB scheme storage
-│   └── rate-limit.ts                   # Upstash Redis rate limiter
-├── data/
-│   ├── schemes/
-│   │   ├── central/                    # 20 × scheme JSON files
-│   │   ├── state/delhi/               # 3–5 × scheme JSON files
-│   │   ├── state/haryana/             # 3–5 × scheme JSON files
-│   │   └── state/up/                  # 5–8 × scheme JSON files
-│   └── prompts/
-│       ├── scheme-system.txt
-│       └── doc-system.txt
-├── messages/
-│   ├── hi.json                         # next-intl Hindi strings
-│   └── en.json                         # next-intl English strings
-├── public/
-│   ├── manifest.json
-│   ├── sw.js                           # Serwist-generated
-│   └── icons/
-├── middleware.ts                        # Rate limiting + i18n routing
-├── next.config.ts                       # PWA + security headers
-├── ARCHITECTURE.md                     # ← this file
-└── docs/
-    └── superpowers/
-        ├── specs/
-        │   └── 2026-11-24-loksaathi-design.md   # Master Blueprint reference
-        └── plans/
-            └── 2026-11-24-loksaathi-phase1.md   # Phase 1 implementation plan
-```
-
----
-
-## Phase Map
-
-| Phase | Scope | Timeline |
+| Layer | Technology | Role |
 |---|---|---|
-| **Phase 1 (MVP)** | Voice profiling, scheme matching, doc explain, 25–30 schemes, Hindi+English, PWA install, offline saved cards | Weeks 1–8 |
-| **Phase 2** | Form overlay guide, doc readiness score, rejection decoder, 10 more states, 5 more languages, TWA/Play Store, automated data refresh | Weeks 9–20 |
-| **Phase 3** | WhatsApp bot, push notifications, NGO partner dashboard, NIC API integration, B2G revenue | Months 6–12 |
+| **Framework** | Next.js `16.4.6` (`App Router`, TypeScript `^5`) | SSR, Route Handlers, RSC + `next build --webpack` lock for Serwist |
+| **UI & Icons** | React `19.3.0`, Tailwind CSS v4, Lucide Icons | Accessible `min-h-[44px/48px]` high-contrast bilingual UI |
+| **Localization** | `components/LanguageContext.tsx`, `lib/i18n.ts`, `lib/legal-content.ts` | Client-instant Hindi (`hi`) / English (`en`) switching |
+| **AI SDK & Cascade** | `@google/genai` (`^3.9.0`), Cloudflare Workers AI, Groq Free Plan | `Cloudflare -> Groq -> Gemini (gemini-3.5-flash-lite) -> Deterministic` |
+| **Voice I/O** | `SpeechRecognition` + `16 kHz` WAV recorder (`useVoiceRecorder`), `Whisper` + Gemini ASR (`/api/voice-transcribe`), `speechSynthesis` (`lib/tts.ts`) | Dual browser + server ASR and Hindi/English audio readout (`सुनें`) |
+| **Search & Offline** | `@orama/orama`, `idb`, `@serwist/next` (`app/sw.ts`) | Partitioned client packs, offline bookmarking (`loksaathi-db`), CacheStorage |
+| **Cache & Rate Limit** | Optional Upstash Redis (`@upstash/redis`, `@upstash/ratelimit`) + bounded in-memory sliding window fallback | IP quotas (`60/hr` default, `240/hr` validated BYOK) & 24h doc cache |
+| **Validation & QA** | Zod v4, Vitest, Testing Library, Playwright, Biome (`npm run lint`) | Unit/integration, security/red-team, link hygiene, dual-viewport E2E |
 
 ---
 
-*This file is the locked source of truth for Phase 1. Any change to decisions above requires explicit sign-off before code changes.*
+## 3. Data & Partitioned Pack Architecture
+
+```text
+Source Truth: data/schemes/ (519 verified schemes across 5 jurisdictions)
+  ├── central/        (103 schemes: IN-001..)
+  ├── state/delhi/    ( 95 schemes: DL-001..)
+  ├── state/haryana/  (119 schemes: HR-001..)
+  ├── state/up/       (112 schemes: UP-001..)
+  └── state/punjab/   ( 90 schemes: PB-001..)
+
+Canonical Registries: data/*.json
+  ├── jurisdictions.json      # Jurisdictions, Delhi-NCR disambiguation rules, Anti-Dalal defaults
+  ├── document-labels.json    # Lightweight Hindi/English document label dictionaries
+  ├── domain-allowlist.json   # Verified .gov.in / .nic.in / civic host allowlist
+  ├── catalog-meta.json       # Auto-generated total & per-jurisdiction scheme counts
+  └── releases.json           # Curated bilingual in-app release notes
+
+Compiled Outputs (scripts/build-scheme-packs.mjs):
+  ├── data/packs/*.json       # Server-only index + per-jurisdiction packs (traced via next.config.ts)
+  └── public/packs/*.<h8>.json # Hashed slim client packs + lookup-slugs.<h8>.json + manifest.json
+```
+
+- **Server Bundle Discipline:** Server routes load targeted packs via `lib/schemes-loader.ts` (`findSchemeFast`, `loadSchemeDetailBundle`, `loadSchemesForCitizenState`) so Vercel Serverless Lambdas avoid recursive 519-file directory scans.
+- **Client 2G Payload Discipline:** `/schemes` loads `central` + the citizen's selected state pack (`lib/client-packs.ts`) rather than downloading all 519 schemes on boot. Heavy acquisition prose (`lib/document-guides.ts`) and AI clients (`lib/gemini.ts`) stay isolated from catalog bundles.
+
+---
+
+## 4. Intelligence, Deep Verification & Fallback Flow
+
+1. **Voice & Chat Assistant (`components/VoiceInterview.tsx` -> `POST /api/voice-process`):**
+   - `VOICE_REQUEST_TIMEOUT_MS = 4500` ms `AbortController` guarantees every turn completes deterministically offline or over stalled 2G via `runIntakeStateMachine()` on loaded client packs.
+   - **Audio-to-Text (`POST /api/voice-transcribe`):** Refines SpeechRecognition drafts using `16 kHz` WAV clips through `Groq whisper-large-v3-turbo -> Cloudflare Whisper -> Gemini Multimodal` with domain vocabulary normalization.
+   - **Universal App & Scheme Q&A (`lib/chatbot-qa.ts`):** Answers any app question or factual scheme query in crisp bullet points (`• ...`). If a citizen asks about an unlisted scheme outside the 519-scheme database and 31 `SCHEME_REDIRECTS`, LokSaathi renders a verified `myscheme.gov.in` guidance fallback card with 2–3 closest catalog alternatives (zero hallucinated eligibility rules).
+   - **Deep Scheme Verification (`?verify=<id>`, `lib/scheme-verifier.ts`):** Audits criterion-by-criterion rules, residency, income/govt-employee/taxpayer exclusions, and document readiness (`VERIFIED_ELIGIBLE`, `FIXABLE_GAP`, `BLOCKED_DISQUALIFIED` with `"Gadbad"` diagnosis and alternative scheme recovery).
+   - **Adaptive Discovery (`lib/adaptive-questioner.ts`):** Ranks candidate schemes into 3 live-synced tiers (`Ready to Verify`, `Needs Deep Check`, `Not Eligible`) via `lib/citizen-profile-store.ts`.
+
+---
+
+## 5. Privacy, Security & Freshness Safeguards
+
+- **HTTP Headers (`next.config.ts` & `vercel.json`):** Strict CSP (`default-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`, `worker-src 'self'`), HSTS, `X-Frame-Options: DENY`, `Permissions-Policy: camera=(self), microphone=(self), geolocation=(self)`. Private `/api/*` endpoints enforce `Cache-Control: no-store, private, max-age=0`; read-only `/api/schemes` aligns explicitly for Service Worker offline hydration.
+- **Input/Output Firewall (`lib/security.ts`):** Same-origin POST enforcement (`Sec-Fetch-Site` + `Origin`), Devanagari-aware `scrubCitizenPII()` (masking Aadhaar, PAN, IFSC, Voter ID, ABHA, UPI, emails, mobiles while preserving `1930` and `1800`/`1860` civic helplines), homoglyph/Base64 prompt-injection detection, and unverified/scam URL filtering.
+- **BYOK Isolation:** Custom Google AI Studio keys (`AIzaSy...`) run in a dedicated `240/hr` limiter bucket (`lib/byok-rate-limit.ts`) and strictly never fall back to server free-tier quotas.
+- **Weekly Freshness Audit (`scripts/check-scheme-links.mjs` & `.github/workflows/scheme-freshness.yml`):** Hop-by-hop manual redirect follower validating DNS resolution and CIDR IP ranges before/after every hop (blocking loopback/private/link-local `169.254.0.0/16` SSRF and off-gov redirects), updating a single `github-actions[bot]` issue.

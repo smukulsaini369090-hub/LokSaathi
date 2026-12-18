@@ -18,7 +18,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "lint": "npx @biomejs/biome@2.6.11 check .",
+    "lint": "npx @biomejs/biome@2.6.10 check .",
     "check:links": "node scripts/check-scheme-links.mjs",
     "check:links:audit": "node scripts/check-scheme-links.mjs --audit",
     "check:links:lychee": "node scripts/check-scheme-links.mjs --audit --lychee"
@@ -35,7 +35,6 @@
     "idb": "^8.0.4",
     "lucide-react": "^1.79.0",
     "next": "16.4.6",
-    "next-intl": "^4.16.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "serwist": "^9.5.15",

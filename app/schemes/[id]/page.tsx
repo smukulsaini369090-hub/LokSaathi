@@ -7,6 +7,7 @@ import { SchemeDetailClient } from "@/components/SchemeDetailClient";
 import { findSchemeByIdOrCode, loadSchemeDetailBundle } from "@/lib/schemes-loader";
 import { getRedirectByLegacySlug } from "@/lib/scheme-redirects";
 import { selectCandidateAlternatives } from "@/lib/eligibility-evaluator";
+import { getSiteUrl } from "@/lib/site-url";
 
 export async function generateMetadata({
   params,
@@ -14,7 +15,7 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://lok-saathi.vercel.app";
+  const siteUrl = getSiteUrl();
   const scheme = findSchemeByIdOrCode(id);
 
   if (!scheme) {

@@ -7,8 +7,9 @@ import { PWAInstallBanner } from "@/components/PWAInstallBanner";
 import { OnboardingGuide } from "@/components/OnboardingGuide";
 import { AppUpdateNotifier } from "@/components/AppUpdateNotifier";
 import { TOTAL_SCHEMES, formatStatesList } from "@/lib/catalog-meta";
+import { getSiteUrl } from "@/lib/site-url";
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://lok-saathi.vercel.app";
+const SITE_URL = getSiteUrl();
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -28,7 +29,7 @@ export const metadata: Metadata = {
     type: "website",
     locale: "hi_IN",
     alternateLocale: ["en_IN"],
-    url: "https://lok-saathi.vercel.app",
+    url: SITE_URL,
     siteName: "LokSaathi (लोकसाथी)",
     title: "LokSaathi — अपनी भाषा में जानें सरकारी योजनाएं और पात्रता",
     description:

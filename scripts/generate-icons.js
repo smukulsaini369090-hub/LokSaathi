@@ -1,6 +1,19 @@
-const sharp = require('sharp');
-const fs = require('fs');
-const path = require('path');
+const fs = require("fs");
+const path = require("path");
+
+let sharp;
+try {
+  sharp = require("sharp");
+} catch {
+  console.error(
+    [
+      "Missing optional local asset dependency: sharp.",
+      "scripts/generate-icons.js is a local-only icon generator and sharp is intentionally excluded from production dependencies.",
+      "To regenerate PWA icons locally, run: npm install --no-save sharp && node scripts/generate-icons.js",
+    ].join("\n")
+  );
+  process.exit(1);
+}
 
 const iconsDir = path.join(process.cwd(), 'public', 'icons');
 if (!fs.existsSync(iconsDir)) {

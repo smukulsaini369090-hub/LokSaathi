@@ -173,4 +173,47 @@ describe("VoiceInterview Component", () => {
     expect(document.body.textContent).toContain("100% निःशुल्क (₹0):");
     expect(document.body.textContent).not.toContain("**100%");
   });
+
+  it("renders dedicated Unlisted Scheme Fallback Card offline with myscheme.gov.in CTA and 1-tap Deep-Verify alternatives", async () => {
+    const { loadAllSchemes } = await import("@/lib/schemes-loader");
+    const schemes = loadAllSchemes();
+    const onSwitchVerify = vi.fn();
+
+    mockFetch.mockRejectedValueOnce(new Error("Offline network down"));
+
+    const { VoiceInterview } = await import("@/components/VoiceInterview");
+    render(
+      <VoiceInterview
+        language="hi"
+        allSchemes={schemes}
+        onProfileComplete={vi.fn()}
+        onSwitchVerifyScheme={onSwitchVerify}
+      />
+    );
+
+    const textInput = screen.getByPlaceholderText(/यहाँ टाइप करें/i);
+    fireEvent.change(textInput, { target: { value: "Ladki Bahin Yojana महाराष्ट्र" } });
+    await act(async () => {
+      fireEvent.submit(textInput.closest("form")!);
+    });
+
+    const card = await screen.findByTestId("unlisted-scheme-card");
+    expect(card).toBeInTheDocument();
+    expect(card.textContent).toMatch(/वेरिफाइड डेटाबेस में शामिल नहीं है|not yet in LokSaathi/i);
+    expect(card.textContent).toContain("1930");
+    expect(card.textContent).toMatch(/CSC|जन सेवा केंद्र/i);
+
+    const portalLink = card.querySelector('a[href="https://www.myscheme.gov.in/"]');
+    expect(portalLink).toBeTruthy();
+    expect(portalLink?.className).toContain("min-h-[44px]");
+
+    const verifyButtons = screen.getAllByRole("button", {
+      name: /100% पात्रता जाँचें|Deep-Verify/i,
+    });
+    expect(verifyButtons.length).toBeGreaterThanOrEqual(2);
+    expect(verifyButtons[0].className).toContain("min-h-[44px]");
+
+    fireEvent.click(verifyButtons[0]);
+    expect(onSwitchVerify).toHaveBeenCalledTimes(1);
+  });
 });

@@ -638,12 +638,19 @@ export function detectTargetScheme(message: string, allSchemes: Scheme[]): Schem
     }
   }
 
+  // 3. Explicit external Indian state mention (outside our 4 state packs: Delhi/HR/UP/PB)
+  // prevents Maharashtra/Odisha/Jharkhand/etc. scheme queries from matching local state schemes.
+  const EXTERNAL_STATES_RE =
+    /\b(?:maharashtra|odisha|orissa|jharkhand|karnataka|bihar|rajasthan|madhya\s+pradesh|gujarat|west\s+bengal|tamil\s+nadu|telangana|andhra\s+pradesh|kerala|assam|chhattisgarh|himachal|uttarakhand|goa|tripura|manipur|meghalaya|mizoram|nagaland|sikkim|arunachal)\b|महाराष्ट्र|उड़ीसा|ओडिशा|झारखंड|कर्नाटक|बिहार|राजस्थान|मध्य\s*प्रदेश|गुजरात|पश्चिम\s*बंगाल|तमिलनाडु|तेलंगाना|आंध्र\s*प्रदेश|केरल|असम|छत्तीसगढ़|हिमाचल|उत्तराखंड/i;
+  const mentionsExternalState = EXTERNAL_STATES_RE.test(text);
+
   for (const entry of KEYWORD_MAP) {
     if (entry.keywords.some((kw) => text.includes(kw))) {
       const match = allSchemes.find(
         (s) =>
-          s.id === entry.schemeId ||
-          (entry.code && s.scheme_code?.toLowerCase() === entry.code.toLowerCase())
+          (s.id === entry.schemeId ||
+            (entry.code && s.scheme_code?.toLowerCase() === entry.code.toLowerCase())) &&
+          (!mentionsExternalState || !s.state)
       );
       if (match) return match;
     }
@@ -674,6 +681,7 @@ export function detectTargetScheme(message: string, allSchemes: Scheme[]): Schem
   }
 
   for (const s of allSchemes) {
+    if (mentionsExternalState && s.state) continue;
     const enName = (s.name?.en || "").toLowerCase();
     const hiName = (s.name?.hi || "").toLowerCase();
 
@@ -683,14 +691,16 @@ export function detectTargetScheme(message: string, allSchemes: Scheme[]): Schem
       "योजना", "योजनाएं", "scheme", "schemes", "yojana", "yojna", "yojnaa",
       "kisan", "किसान", "student", "छात्र", "विद्यार्थी", "pension", "पेंशन", "punjab", "पंजाब",
       "delhi", "दिल्ली", "haryana", "हरियाणा", "uttar", "pradesh", "प्रदेश", "उत्तर",
-      "pradhan", "mantri", "प्रधानमंत्री", "mukh", "mantri", "मुख्यमंत्री", "national",
-      "राष्ट्रीय", "central", "state", "राज्य", "welfare", "कल्याण", "india", "bharat",
-      "senior", "citizen", "citizens", "वरिष्ठ", "नागरिक", "elderly", "बुजुर्ग", "retired",
-      "रिटायर्ड", "सेवानिवृत्त", "male", "female", "woman", "women", "महिला", "पुरुष",
-      "girl", "boy", "लड़की", "लड़का", "worker", "labour", "laborer", "shramik", "मजदूर",
-      "श्रमिक", "business", "व्यवसाय", "व्यापार", "widow", "विधवा", "general", "सामान्य",
-      "income", "saving", "savings", "बचत", "unemployed", "बेरोजगार", "homemaker", "गृहिणी",
-      "minor", "annual", "monthly", "assistance", "support", "सहायता", "भत्ता", "allowance",
+      "pradhan", "mantri", "प्रधानमंत्री", "mukh", "mantri", "मुख्यमंत्री", "mukhyamantri",
+      "chief", "minister", "pradhanmantri", "samman", "सम्मान", "abhiyan", "अभियान",
+      "mission", "मिशन", "national", "राष्ट्रीय", "central", "state", "राज्य",
+      "welfare", "कल्याण", "india", "bharat", "senior", "citizen", "citizens", "वरिष्ठ",
+      "नागरिक", "elderly", "बुजुर्ग", "retired", "रिटायर्ड", "सेवानिवृत्त", "male", "female",
+      "woman", "women", "महिला", "पुरुष", "girl", "boy", "लड़की", "लड़का", "worker",
+      "labour", "laborer", "shramik", "मजदूर", "श्रमिक", "business", "व्यवसाय", "व्यापार",
+      "widow", "विधवा", "general", "सामान्य", "income", "saving", "savings", "बचत",
+      "unemployed", "बेरोजगार", "homemaker", "गृहिणी", "minor", "annual", "monthly",
+      "assistance", "support", "सहायता", "भत्ता", "allowance",
     ]);
     const enSegments = Array.from(
       new Set(enName.split(/[\s()\-'"/]+/).filter((seg) => seg.length >= 4 && !STOPWORDS.has(seg)))

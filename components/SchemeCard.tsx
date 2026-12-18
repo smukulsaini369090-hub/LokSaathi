@@ -19,6 +19,7 @@ import { isSchemeSaved, saveScheme, removeScheme } from "@/lib/offline";
 import { ensureSafeHttpUrl } from "@/lib/anti-dalal";
 import { translateDocumentName } from "@/lib/document-labels";
 import { stripVerificationTags } from "@/lib/eligibility-core";
+import { getSiteUrl } from "@/lib/site-url";
 import type { SchemeMatch } from "@/lib/scheme-matcher";
 
 interface SchemeCardProps {
@@ -134,7 +135,7 @@ export function SchemeCard({
   };
 
   const handleWhatsAppShare = () => {
-    const detailUrl = `https://lok-saathi.vercel.app/schemes/${scheme.id}`;
+    const detailUrl = `${getSiteUrl()}/schemes/${scheme.id}`;
     const docsText = (scheme.documents_required || [])
       .map((doc) => translateDocumentName(doc, language))
       .join(", ");

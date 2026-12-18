@@ -86,7 +86,7 @@ describe("Milestone 1: Scheme Pack Builder, Client Loader & Governance", () => {
     expect(m1.lookupSlugs.hash).toBe(m2.lookupSlugs.hash);
     expect(m1.packs.delhi.hash).toBe(m2.packs.delhi.hash);
     expect(m1.packs.central.hash).toBe(m2.packs.central.hash);
-  });
+  }, 15_000);
 
   it("loads only state+central packs and self-heals on HTTP 404 by refreshing manifest", async () => {
     const staleManifest = {

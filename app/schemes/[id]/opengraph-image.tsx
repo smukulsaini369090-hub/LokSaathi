@@ -1,6 +1,5 @@
 import { ImageResponse } from "next/og";
-import { findSchemeByIdOrCode } from "@/lib/schemes-loader";
-import { getRedirectByLegacySlug } from "@/lib/scheme-redirects";
+import { getBundledDevanagariFonts, prepareOgCardCopy } from "@/lib/og-card";
 
 export const alt = "LokSaathi Verified Government Scheme Card";
 export const size = {
@@ -9,49 +8,15 @@ export const size = {
 };
 export const contentType = "image/png";
 
-function toOgAscii(input: string, maxLen = 140): string {
-  const cleaned = (input || "")
-    .replace(/₹\s*/g, "Rs. ")
-    .replace(/[–—]/g, "-")
-    .replace(/[^\x20-\x7E]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (cleaned.length <= maxLen) return cleaned;
-  return `${cleaned.slice(0, maxLen - 3).trim()}...`;
-}
-
 export default async function Image({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const scheme = findSchemeByIdOrCode(id);
-  const redirect = !scheme ? getRedirectByLegacySlug(id) : null;
-
-  const badgeText = scheme
-    ? `${scheme.scheme_code || "SCHEME"} | ${(scheme.state || "CENTRAL INDIA").toUpperCase()}`
-    : redirect
-    ? `PUBLIC NOTICE | ${redirect.status.replace(/_/g, " ").toUpperCase()}`
-    : "LOKSAATHI CITIZEN GUIDE";
-
-  const titleText = toOgAscii(
-    scheme
-      ? scheme.name.en
-      : redirect
-      ? redirect.old_name_en
-      : "LokSaathi Government Scheme Guide",
-    90
-  );
-
-  const summaryText = toOgAscii(
-    scheme
-      ? scheme.benefit.summary_en
-      : redirect
-      ? redirect.alert_message_en
-      : "Check statutory eligibility criteria, required documents, and official portals free.",
-    165
-  );
+  const fonts = getBundledDevanagariFonts();
+  const hasDevanagariFont = fonts.length > 0;
+  const copy = prepareOgCardCopy(id, hasDevanagariFont);
 
   return new ImageResponse(
     (
@@ -62,68 +27,85 @@ export default async function Image({
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          padding: "56px 64px",
+          padding: "48px 60px",
           background: "linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #1d4ed8 100%)",
           color: "#ffffff",
-          fontFamily: "sans-serif",
+          fontFamily: hasDevanagariFont
+            ? '"Noto Sans Devanagari", sans-serif'
+            : "sans-serif",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
             <div
               style={{
-                width: "54px",
-                height: "54px",
+                width: "56px",
+                height: "56px",
                 borderRadius: "14px",
                 background: "#2563eb",
                 border: "2px solid #93c5fd",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                fontSize: "24px",
-                fontWeight: 900,
+                fontSize: hasDevanagariFont ? "28px" : "24px",
+                fontWeight: 700,
               }}
             >
-              LS
+              {hasDevanagariFont ? "लो" : "LS"}
             </div>
             <div style={{ display: "flex", flexDirection: "column" }}>
-              <span style={{ fontSize: "26px", fontWeight: 800 }}>LokSaathi</span>
-              <span style={{ fontSize: "15px", color: "#bfdbfe" }}>
-                100% Free Citizen Welfare Navigator
+              <span style={{ fontSize: "26px", fontWeight: 700 }}>
+                {hasDevanagariFont ? "LokSaathi (लोकसाथी)" : "LokSaathi"}
+              </span>
+              <span style={{ fontSize: "16px", color: "#bfdbfe", fontWeight: 400 }}>
+                {hasDevanagariFont
+                  ? "₹0 दलाल-मुक्त नागरिक कल्याण सहायक"
+                  : "100% Free Citizen Welfare Navigator"}
               </span>
             </div>
           </div>
 
           <div
             style={{
-              background: redirect ? "#f59e0b" : "#10b981",
+              background: copy.isRedirect ? "#f59e0b" : "#10b981",
               color: "#0f172a",
-              padding: "10px 20px",
+              padding: "10px 22px",
               borderRadius: "999px",
               fontSize: "18px",
-              fontWeight: 800,
+              fontWeight: 700,
+              display: "flex",
             }}
           >
-            {badgeText}
+            {copy.badgeText}
           </div>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-          <div style={{ fontSize: "46px", fontWeight: 900, lineHeight: 1.15 }}>
-            {titleText}
+        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            <div style={{ fontSize: "42px", fontWeight: 700, lineHeight: 1.2 }}>
+              {copy.titlePrimary}
+            </div>
+            {copy.titleSecondary && (
+              <div style={{ fontSize: "22px", fontWeight: 400, color: "#bfdbfe" }}>
+                {copy.titleSecondary}
+              </div>
+            )}
           </div>
+
           <div
             style={{
               background: "rgba(255, 255, 255, 0.12)",
               border: "1px solid rgba(255, 255, 255, 0.25)",
               borderRadius: "20px",
-              padding: "22px 26px",
-              fontSize: "24px",
-              lineHeight: 1.4,
+              padding: "20px 26px",
+              fontSize: "23px",
+              fontWeight: 400,
+              lineHeight: 1.45,
               color: "#f8fafc",
+              display: "flex",
             }}
           >
-            {summaryText}
+            {copy.summaryText}
           </div>
         </div>
 
@@ -133,18 +115,20 @@ export default async function Image({
             justifyContent: "space-between",
             alignItems: "center",
             borderTop: "1px solid rgba(255, 255, 255, 0.22)",
-            paddingTop: "20px",
-            fontSize: "19px",
+            paddingTop: "18px",
+            fontSize: "18px",
+            fontWeight: 400,
             color: "#dbeafe",
           }}
         >
-          <span>Official Portals Only | Anti-Dalal Fee Transparency</span>
-          <span>DPDP Privacy-First</span>
+          <span>{copy.footerLeft}</span>
+          <span>{copy.footerRight}</span>
         </div>
       </div>
     ),
     {
       ...size,
+      ...(fonts.length > 0 ? { fonts } : {}),
     }
   );
 }

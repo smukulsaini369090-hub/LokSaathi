@@ -189,5 +189,16 @@ describe("Terms, Privacy, Footer, Error Boundaries, and PWA/SEO Infrastructure",
     expect(urls).toContain("https://lok-saathi.vercel.app/privacy");
     expect(urls.filter((u) => u.includes("/schemes/")).length).toBe(TOTAL_SCHEMES);
     expect(urls.some((u) => u.includes("/api/") || u.includes("/offline"))).toBe(false);
+
+    vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://custom.loksaathi.in/");
+    try {
+      const customRobots = robots();
+      const customSitemap = sitemap();
+      expect(customRobots.sitemap).toBe("https://custom.loksaathi.in/sitemap.xml");
+      expect(customSitemap.map((e) => e.url)).toContain("https://custom.loksaathi.in");
+      expect(customSitemap.map((e) => e.url)).toContain("https://custom.loksaathi.in/schemes");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

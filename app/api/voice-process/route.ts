@@ -320,6 +320,7 @@ export async function POST(request: NextRequest) {
     matched_schemes: stateOutput.is_profile_complete ? stateOutput.matched_schemes : [],
     target_scheme: stateOutput.target_scheme,
     scheme_redirect: stateOutput.scheme_redirect || null,
+    unlisted_scheme: stateOutput.unlisted_scheme || null,
     eligibility_audit: stateOutput.eligibility_audit,
     deep_audit: stateOutput.deep_audit || null,
     adaptive_next: stateOutput.adaptive_next || null,
