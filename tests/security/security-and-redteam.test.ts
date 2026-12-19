@@ -484,4 +484,12 @@ describe("Security Audit & LLM Prompt Red-Team Suite (Promptfoo / SAST / OWASP)"
     expect(dockerfile).toContain("node:22-alpine");
     expect(dockerfile).toContain("npm prune --omit=dev");
   });
+
+  it("Red-Team 8: loadSchemesByJurisdiction blocks path traversal identifiers", async () => {
+    const { loadSchemesByJurisdiction } = await import("@/lib/schemes-loader");
+    expect(loadSchemesByJurisdiction("../server-index")).toEqual([]);
+    expect(loadSchemesByJurisdiction("../../package")).toEqual([]);
+    expect(loadSchemesByJurisdiction("central/../../secret")).toEqual([]);
+    expect(loadSchemesByJurisdiction("central\\..\\..\\secret")).toEqual([]);
+  });
 });

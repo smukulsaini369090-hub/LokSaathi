@@ -60,14 +60,17 @@ export function loadServerIndex(): ServerIndex | null {
   }
 }
 
+const SAFE_JURISDICTION_RE = /^[a-z0-9_-]{1,40}$/;
+
 export function loadSchemesByJurisdiction(jurisdiction: string): Scheme[] {
   const cleanJur = (jurisdiction || "").trim().toLowerCase();
-  if (!cleanJur) return [];
+  if (!cleanJur || !SAFE_JURISDICTION_RE.test(cleanJur)) return [];
   const cached = perJurisdictionCache.get(cleanJur);
   if (cached) return cached;
 
-  const packPath = join(getPacksDir(), `${cleanJur}.json`);
-  if (existsSync(packPath)) {
+  const packsRoot = resolve(getPacksDir());
+  const packPath = resolve(packsRoot, `${cleanJur}.json`);
+  if (packPath.startsWith(packsRoot + sep) && existsSync(packPath)) {
     try {
       const parsed = JSON.parse(readFileSync(packPath, "utf-8")) as Scheme[];
       if (Array.isArray(parsed)) {
