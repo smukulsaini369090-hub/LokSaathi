@@ -358,11 +358,11 @@ export function OnboardingGuide({
                 {language === "hi"
                   ? "लोकसाथी एक स्वतंत्र नागरिक सहायता मंच है (सरकारी विभाग नहीं)।"
                   : "LokSaathi is an independent citizen helper (not a government department)."}{" "}
-                <Link href="/terms" onClick={handleSkip} className="font-bold text-blue-700 hover:underline min-h-[44px] min-w-[44px] px-1.5 inline-flex items-center justify-center">
+                <Link href="/terms" onClick={handleLinkClose} className="font-bold text-blue-700 hover:underline min-h-[44px] min-w-[44px] px-1.5 inline-flex items-center justify-center">
                   {language === "hi" ? "नियम व शर्तें" : "Terms"}
                 </Link>{" "}
                 •{" "}
-                <Link href="/privacy" onClick={handleSkip} className="font-bold text-blue-700 hover:underline min-h-[44px] min-w-[44px] px-1.5 inline-flex items-center justify-center">
+                <Link href="/privacy" onClick={handleLinkClose} className="font-bold text-blue-700 hover:underline min-h-[44px] min-w-[44px] px-1.5 inline-flex items-center justify-center">
                   {language === "hi" ? "गोपनीयता (DPDP)" : "Privacy"}
                 </Link>
               </p>

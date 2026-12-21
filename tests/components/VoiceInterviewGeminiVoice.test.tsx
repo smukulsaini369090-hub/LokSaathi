@@ -154,4 +154,21 @@ describe("Gemini-Style Voice-to-Text UX in VoiceInterview", () => {
     });
     expect(await screen.findByText(/Works Offline/i)).toBeInTheDocument();
   });
+
+  it("does not auto-submit transcript via legacy useEffect when voiceAutoSend is off", async () => {
+    const fetchSpy = vi.fn();
+    global.fetch = fetchSpy as unknown as typeof fetch;
+
+    recorderState.isRecording = false;
+    recorderState.transcript = "दिल्ली किसान योजना";
+
+    const { VoiceInterview } = await import("@/components/VoiceInterview");
+    render(<VoiceInterview language="hi" onProfileComplete={vi.fn()} />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });

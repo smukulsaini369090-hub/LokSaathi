@@ -181,6 +181,9 @@ interface VoiceInterviewProps {
   allSchemes?: Scheme[];
   onEnsureSchemes?: (targetState?: string) => Promise<Scheme[]>;
   verifySchemeId?: string | null;
+  verifyLoading?: boolean;
+  verifyUnavailable?: boolean;
+  onRetryVerify?: () => void;
   onExitDeepVerify?: () => void;
   onSwitchVerifyScheme?: (schemeId: string) => void;
   totalSchemesCount?: number;
@@ -299,6 +302,9 @@ export function VoiceInterview({
   allSchemes = [],
   onEnsureSchemes,
   verifySchemeId = null,
+  verifyLoading = false,
+  verifyUnavailable = false,
+  onRetryVerify,
   onExitDeepVerify,
   onSwitchVerifyScheme,
   totalSchemesCount = TOTAL_SCHEMES,
@@ -331,6 +337,7 @@ export function VoiceInterview({
   );
   const [localSchemesPool, setLocalSchemesPool] = useState<Scheme[]>(allSchemes);
   const [isLoadingVerifyScheme, setIsLoadingVerifyScheme] = useState(false);
+  const [internalVerifyUnavailable, setInternalVerifyUnavailable] = useState(false);
   const [expectedField, setExpectedField] = useState<string | null>(null);
   const [needsDisambiguation, setNeedsDisambiguation] = useState(false);
   const [potentialCount, setPotentialCount] = useState<number | null>(null);
@@ -451,23 +458,31 @@ export function VoiceInterview({
 
     const redirectHit = detectSchemeRedirect(activeDeepSchemeId);
     if (!targetDeepScheme && !redirectHit) {
-      if (onEnsureSchemes && !isLoadingVerifyScheme && mergedSchemesPool.length === 0) {
+      if (onEnsureSchemes && !isLoadingVerifyScheme && mergedSchemesPool.length === 0 && !verifyLoading && !verifyUnavailable) {
+        setInternalVerifyUnavailable(false);
         setIsLoadingVerifyScheme(true);
         void onEnsureSchemes()
           .then((loaded) => {
             if (isMountedRef.current && Array.isArray(loaded) && loaded.length > 0) {
               setLocalSchemesPool(loaded);
+            } else if (isMountedRef.current && !verifyLoading) {
+              setInternalVerifyUnavailable(true);
             }
           })
-          .catch(() => {})
+          .catch(() => {
+            if (isMountedRef.current) setInternalVerifyUnavailable(true);
+          })
           .finally(() => {
             if (isMountedRef.current) {
               setIsLoadingVerifyScheme(false);
             }
           });
+      } else if (!verifyLoading && !isLoadingVerifyScheme && !onRetryVerify) {
+        setInternalVerifyUnavailable(true);
       }
       return;
     }
+    setInternalVerifyUnavailable(false);
 
     const initKey = `${activeDeepSchemeId}::${targetDeepScheme?.id || "redirect"}`;
     if (lastDeepInitKeyRef.current === initKey) return;
@@ -536,6 +551,9 @@ export function VoiceInterview({
     mergedSchemesPool,
     onEnsureSchemes,
     isLoadingVerifyScheme,
+    verifyLoading,
+    verifyUnavailable,
+    onRetryVerify,
     language,
   ]);
 
@@ -554,14 +572,6 @@ export function VoiceInterview({
       messagesEndRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
   }, [messages, isProcessing]);
-
-  // Handle transcribed speech
-  useEffect(() => {
-    if (transcript && !isRecording) {
-      handleUserSubmit(transcript);
-      setTranscript("");
-    }
-  }, [transcript, isRecording]);
 
   const handleExitDeepVerifyAction = () => {
     lastDeepInitKeyRef.current = null;
@@ -719,6 +729,7 @@ export function VoiceInterview({
       if (!isMountedRef.current) return;
 
       if (finalTranscript) {
+        setTranscript("");
         if (voiceAutoSend) {
           void handleUserSubmit(finalTranscript);
         } else {
@@ -1189,7 +1200,30 @@ export function VoiceInterview({
         <DeepVerifyHeaderCard
           audit={liveDeepAudit}
           targetSchemeId={activeDeepSchemeId}
-          isLoadingScheme={isLoadingVerifyScheme}
+          isLoadingScheme={verifyLoading || isLoadingVerifyScheme}
+          verifyUnavailable={verifyUnavailable || internalVerifyUnavailable}
+          onRetryLoad={() => {
+            setInternalVerifyUnavailable(false);
+            if (onRetryVerify) {
+              onRetryVerify();
+            } else if (onEnsureSchemes) {
+              setIsLoadingVerifyScheme(true);
+              void onEnsureSchemes()
+                .then((loaded) => {
+                  if (isMountedRef.current && Array.isArray(loaded) && loaded.length > 0) {
+                    setLocalSchemesPool(loaded);
+                  } else if (isMountedRef.current) {
+                    setInternalVerifyUnavailable(true);
+                  }
+                })
+                .catch(() => {
+                  if (isMountedRef.current) setInternalVerifyUnavailable(true);
+                })
+                .finally(() => {
+                  if (isMountedRef.current) setIsLoadingVerifyScheme(false);
+                });
+            }
+          }}
           language={language}
           onExitAudit={handleExitDeepVerifyAction}
         />
@@ -1664,8 +1698,10 @@ export function VoiceInterview({
         </div>
       )}
 
-      {/* Dynamic Contextual Suggestion Chips */}
-      {suggestedChips.length > 0 && (!isDeepVerifyMode || Boolean(liveDeepAudit)) && (
+      {/* Dynamic Contextual Suggestion Chips (suppressed on Turn 1 while StatePicker owns initial focus) */}
+      {suggestedChips.length > 0 &&
+        (!isDeepVerifyMode || Boolean(liveDeepAudit)) &&
+        !(!isDeepVerifyMode && !profile.state && !needsDisambiguation && messages.length <= 1) && (
         <div className="mb-3" data-testid="quick-reply-chips">
           <div className="text-xs text-slate-500 font-medium mb-1.5 flex items-center gap-1">
             <Sparkles className="w-3 h-3 text-amber-500" />

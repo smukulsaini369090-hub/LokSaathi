@@ -52,6 +52,7 @@ import {
 } from "@/lib/jurisdictions";
 import { TOTAL_SCHEMES } from "@/lib/catalog-meta";
 import { getStoredPreferences, savePreferenceUpdate } from "@/lib/preferences";
+import { getSavedSchemes } from "@/lib/offline";
 
 export default function SchemesPage() {
   const { language } = useLanguage();
@@ -61,6 +62,8 @@ export default function SchemesPage() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [matches, setMatches] = useState<SchemeMatch[] | null>(null);
   const [verifySchemeId, setVerifySchemeId] = useState<string | null>(null);
+  const [verifyLoading, setVerifyLoading] = useState(false);
+  const [verifyUnavailable, setVerifyUnavailable] = useState(false);
   const [showBlockedTier, setShowBlockedTier] = useState(false);
   const [excludedAdaptiveFields, setExcludedAdaptiveFields] = useState<string[]>([]);
 
@@ -263,17 +266,40 @@ export default function SchemesPage() {
   }, [activeTab, ensureCatalogSchemes, selectedState]);
 
   const hydrateVerifySchemeFromApiFallback = useCallback(
-    async (schemeIdOrCode: string): Promise<void> => {
+    async (schemeIdOrCode: string): Promise<boolean> => {
       const cleanKey = schemeIdOrCode.trim().toLowerCase();
-      if (!cleanKey) return;
-      const alreadyLoaded = Object.values(schemesByJurRef.current)
-        .flat()
-        .some(
-          (s) =>
-            s.id.toLowerCase() === cleanKey ||
-            (s.scheme_code && s.scheme_code.toLowerCase() === cleanKey)
-        );
-      if (alreadyLoaded) return;
+      if (!cleanKey) return false;
+      const matchesTarget = (s: Scheme) =>
+        s.id.toLowerCase() === cleanKey ||
+        Boolean(s.scheme_code && s.scheme_code.toLowerCase() === cleanKey);
+
+      if (Object.values(schemesByJurRef.current).flat().some(matchesTarget)) {
+        return true;
+      }
+
+      const tryOfflineBookmark = async (): Promise<boolean> => {
+        try {
+          const saved = await getSavedSchemes();
+          const savedHit = saved.find((item) => matchesTarget(item.scheme))?.scheme;
+          if (savedHit) {
+            const j = (savedHit.jurisdiction || savedHit.state || "central").toLowerCase();
+            const nextMap = { ...schemesByJurRef.current };
+            nextMap[j] = nextMap[j]
+              ? [...nextMap[j].filter((x) => x.id !== savedHit.id), savedHit]
+              : [savedHit];
+            schemesByJurRef.current = nextMap;
+            if (isMountedRef.current) setSchemesByJurisdiction(nextMap);
+            return true;
+          }
+        } catch {}
+        return false;
+      };
+
+      const isOffline =
+        typeof navigator !== "undefined" && navigator.onLine === false;
+      if (isOffline) {
+        return tryOfflineBookmark();
+      }
 
       try {
         const res = await fetch(`/api/schemes?id=${encodeURIComponent(schemeIdOrCode)}`);
@@ -293,17 +319,85 @@ export default function SchemesPage() {
                 : [s];
             }
             schemesByJurRef.current = nextMap;
-            setSchemesByJurisdiction(nextMap);
+            if (isMountedRef.current) setSchemesByJurisdiction(nextMap);
+            if (list.some(matchesTarget)) {
+              return true;
+            }
           }
         }
       } catch {
-        // Ignore network errors cleanly
+        // Ignore network errors cleanly and check offline bookmark cache
       }
+      return tryOfflineBookmark();
     },
     []
   );
 
-  // Handle ?verify= deep check using ultra-slim lookup-slugs so we only fetch 1 target pack + central
+  const loadDeepVerifyScheme = useCallback(
+    async (schemeIdOrCode: string) => {
+      const cleanKey = schemeIdOrCode.trim().toLowerCase();
+      if (!cleanKey) return;
+      if (detectSchemeRedirect(schemeIdOrCode)) {
+        if (isMountedRef.current) {
+          setVerifyUnavailable(false);
+          setVerifyLoading(false);
+        }
+        return;
+      }
+
+      if (isMountedRef.current) {
+        setVerifyLoading(true);
+        setVerifyUnavailable(false);
+      }
+
+      const isFoundInRef = () =>
+        Object.values(schemesByJurRef.current)
+          .flat()
+          .some(
+            (s) =>
+              s.id.toLowerCase() === cleanKey ||
+              Boolean(s.scheme_code && s.scheme_code.toLowerCase() === cleanKey)
+          );
+
+      try {
+        const isOffline =
+          typeof navigator !== "undefined" && navigator.onLine === false;
+
+        if (!isFoundInRef() && isOffline) {
+          // Offline-first: check saved IndexedDB bookmarks without network delay
+          await hydrateVerifySchemeFromApiFallback(schemeIdOrCode);
+        }
+
+        if (!isFoundInRef()) {
+          try {
+            const target = await resolveLookupTarget(schemeIdOrCode);
+            if (target?.j) {
+              await ensureCatalogSchemes(target.j);
+            }
+          } catch {}
+        }
+
+        if (!isFoundInRef() && !isOffline) {
+          await ensureCatalogSchemes();
+        }
+
+        if (!isFoundInRef()) {
+          await hydrateVerifySchemeFromApiFallback(schemeIdOrCode);
+        }
+
+        if (isMountedRef.current && !isFoundInRef()) {
+          setVerifyUnavailable(true);
+        }
+      } finally {
+        if (isMountedRef.current) {
+          setVerifyLoading(false);
+        }
+      }
+    },
+    [ensureCatalogSchemes, hydrateVerifySchemeFromApiFallback]
+  );
+
+  // Handle ?verify= deep check using ultra-slim lookup-slugs + offline Saved cache recovery
   useEffect(() => {
     if (typeof window === "undefined") return;
     const verifyParam = new URLSearchParams(window.location.search).get("verify")?.trim();
@@ -311,24 +405,9 @@ export default function SchemesPage() {
       setVerifySchemeId(verifyParam);
       setActiveTab("assistant");
       setMatches(null);
-      void (async () => {
-        try {
-          const target = await resolveLookupTarget(verifyParam);
-          if (target?.j) {
-            await ensureCatalogSchemes(target.j);
-            return;
-          }
-          const redirectHit = detectSchemeRedirect(verifyParam);
-          if (redirectHit?.jurisdiction) {
-            await ensureCatalogSchemes(redirectHit.jurisdiction);
-            return;
-          }
-        } catch {}
-        await ensureCatalogSchemes();
-        await hydrateVerifySchemeFromApiFallback(verifyParam);
-      })();
+      void loadDeepVerifyScheme(verifyParam);
     }
-  }, [ensureCatalogSchemes, hydrateVerifySchemeFromApiFallback]);
+  }, [loadDeepVerifyScheme]);
 
   // Live-sync profile changes from EligibilityChecker / other tabs into Tiered Results
   useEffect(() => {
@@ -362,17 +441,7 @@ export default function SchemesPage() {
       setVerifySchemeId(schemeId);
       setActiveTab("assistant");
       setMatches(null);
-      void (async () => {
-        try {
-          const target = await resolveLookupTarget(schemeId);
-          if (target?.j) {
-            await ensureCatalogSchemes(target.j);
-            return;
-          }
-        } catch {}
-        await ensureCatalogSchemes();
-        await hydrateVerifySchemeFromApiFallback(schemeId);
-      })();
+      void loadDeepVerifyScheme(schemeId);
       if (typeof window !== "undefined" && window.history?.pushState) {
         try {
           window.history.pushState(
@@ -387,11 +456,13 @@ export default function SchemesPage() {
         } catch {}
       }
     },
-    [ensureCatalogSchemes, hydrateVerifySchemeFromApiFallback]
+    [loadDeepVerifyScheme]
   );
 
   const handleExitDeepVerify = useCallback(() => {
     setVerifySchemeId(null);
+    setVerifyUnavailable(false);
+    setVerifyLoading(false);
     if (typeof window !== "undefined" && window.history?.pushState) {
       try {
         window.history.pushState(
@@ -639,6 +710,11 @@ export default function SchemesPage() {
               allSchemes={allSchemes}
               onEnsureSchemes={ensureCatalogSchemes}
               verifySchemeId={verifySchemeId}
+              verifyLoading={verifyLoading}
+              verifyUnavailable={verifyUnavailable}
+              onRetryVerify={
+                verifySchemeId ? () => void loadDeepVerifyScheme(verifySchemeId) : undefined
+              }
               onExitDeepVerify={handleExitDeepVerify}
               onSwitchVerifyScheme={handleStartDeepVerify}
               totalSchemesCount={totalCatalogCount}
@@ -1052,8 +1128,20 @@ export default function SchemesPage() {
           <div className="flex items-center justify-between text-xs text-gray-500 pt-1">
             <span aria-live="polite">
               {language === "hi"
-                ? `लोड की गई ${allSchemes.length} (कुल ${totalCatalogCount}) में से ${filteredSchemes.length} योजनाएं मिलीं (${Math.min(visibleCount, filteredSchemes.length)} प्रदर्शित)`
-                : `Showing ${Math.min(visibleCount, filteredSchemes.length)} of ${filteredSchemes.length} matched (${allSchemes.length} loaded of ${totalCatalogCount})`}
+                ? selectedState === "all"
+                  ? `सभी राज्यों की ${filteredSchemes.length} योजनाएं मिलीं (${Math.min(visibleCount, filteredSchemes.length)} प्रदर्शित)`
+                  : jurisdictionScope === "central_only" ||
+                    selectedState === "central" ||
+                    selectedState === "other"
+                  ? `केंद्र सरकार की ${filteredSchemes.length} योजनाएं मिलीं (${Math.min(visibleCount, filteredSchemes.length)} प्रदर्शित)`
+                  : `${getJurisdictionDisplayName(selectedState, "hi")} + केंद्र की ${filteredSchemes.length} योजनाएं मिलीं (${Math.min(visibleCount, filteredSchemes.length)} प्रदर्शित)`
+                : selectedState === "all"
+                ? `Showing ${Math.min(visibleCount, filteredSchemes.length)} of ${filteredSchemes.length} matched across all states`
+                : jurisdictionScope === "central_only" ||
+                  selectedState === "central" ||
+                  selectedState === "other"
+                ? `Showing ${Math.min(visibleCount, filteredSchemes.length)} of ${filteredSchemes.length} matched (Central Govt)`
+                : `Showing ${Math.min(visibleCount, filteredSchemes.length)} of ${filteredSchemes.length} matched (${getJurisdictionDisplayName(selectedState, "en")} + Central)`}
             </span>
             {(selectedState !== "central" ||
               selectedCategory !== "all" ||

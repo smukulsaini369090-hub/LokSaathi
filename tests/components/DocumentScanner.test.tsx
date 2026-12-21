@@ -169,4 +169,67 @@ describe("DocumentScanner Component", () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  it("shows calm bilingual offline guidance without blaming lighting or calling /api/doc-explain when offline", async () => {
+    localStorage.setItem("loksaathi_lang", "hi");
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    const origImage = globalThis.Image;
+    const origFetch = globalThis.fetch;
+    const origOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, "onLine");
+
+    URL.createObjectURL = vi.fn(() => "blob:offline-doc");
+    URL.revokeObjectURL = vi.fn();
+    (globalThis as any).Image = class MockImage {
+      width = 400;
+      height = 300;
+      onload: (() => void) | null = null;
+      set src(_v: string) {
+        setTimeout(() => this.onload?.(), 0);
+      }
+    };
+    const fetchSpy = vi.fn();
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+    Object.defineProperty(Navigator.prototype, "onLine", {
+      configurable: true,
+      get: () => false,
+    });
+
+    try {
+      const { LanguageProvider } = await import("@/components/LanguageContext");
+      const { DocumentScanner } = await import("@/components/DocumentScanner");
+      render(
+        <LanguageProvider>
+          <DocumentScanner />
+        </LanguageProvider>
+      );
+
+      const fileInput = document.querySelectorAll("input[type=file]")[1] as HTMLInputElement;
+      const file = new File([new Uint8Array([137, 80, 78, 71])], "notice.png", {
+        type: "image/png",
+      });
+      fireEvent.change(fileInput, { target: { files: [file] } });
+
+      const analyzeBtn = await screen.findByRole("button", {
+        name: /सुरक्षित करके दस्तावेज़ समझें|Secure & Analyze Document/i,
+      });
+      fireEvent.click(analyzeBtn);
+
+      await waitFor(() => {
+        expect(
+          screen.getAllByText(/ऑफ़लाइन मोड.*इंटरनेट ज़रूरी है/i).length
+        ).toBeGreaterThan(0);
+      });
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(screen.queryByText(/रोशनी|blurry/i)).not.toBeInTheDocument();
+    } finally {
+      if (origOnLine) {
+        Object.defineProperty(Navigator.prototype, "onLine", origOnLine);
+      }
+      URL.createObjectURL = origCreate;
+      URL.revokeObjectURL = origRevoke;
+      (globalThis as any).Image = origImage;
+      globalThis.fetch = origFetch;
+    }
+  });
 });

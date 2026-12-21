@@ -41,6 +41,7 @@ import {
   clearStoredUserProfile,
   PROFILE_UPDATED_EVENT,
 } from "@/lib/storage";
+import { clearAllSchemes } from "@/lib/offline";
 
 interface EligibilityCheckerProps {
   id?: string;
@@ -135,8 +136,11 @@ export function EligibilityChecker({
   const handleSwitchCitizenConfirmed = () => {
     clearStoredUserProfile();
     setProfile({});
+    setReadyDocs({});
+    setExpandedDocGuide(null);
     setConfirmCscSwitch(false);
     setIsEditing(true);
+    void clearAllSchemes();
     if (onProfileUpdate) onProfileUpdate({});
   };
 

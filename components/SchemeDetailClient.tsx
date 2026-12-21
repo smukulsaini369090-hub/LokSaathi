@@ -19,6 +19,13 @@ import { AntiDalalShield } from "@/components/AntiDalalShield";
 import { ensureSafeHttpUrl } from "@/lib/anti-dalal";
 import { translateDocumentName } from "@/lib/document-labels";
 import { stripVerificationTags } from "@/lib/eligibility-core";
+import {
+  localizeCategory,
+  localizeDepartment,
+  localizeDomicileRule,
+  localizeIncomeCap,
+  localizeFacilitationCenter,
+} from "@/lib/detail-labels";
 import { isSchemeSaved, saveScheme, removeScheme } from "@/lib/offline";
 import type { Scheme } from "@/lib/scheme-types";
 
@@ -29,6 +36,7 @@ interface SchemeDetailClientProps {
 }
 
 const STATE_BADGES: Record<string, { hi: string; en: string }> = {
+  central: { hi: "🇮🇳 केंद्र सरकार", en: "🇮🇳 Central Govt" },
   punjab: { hi: "🏛️ पंजाब राज्य", en: "🏛️ Punjab State" },
   up: { hi: "🏛️ उत्तर प्रदेश", en: "🏛️ Uttar Pradesh" },
   delhi: { hi: "🏛️ दिल्ली", en: "🏛️ Delhi Govt" },
@@ -232,12 +240,13 @@ export function SchemeDetailClient({
             <div className="flex flex-wrap items-center gap-1.5">
               {scheme.category && (
                 <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                  {scheme.category}
+                  {localizeCategory(scheme.category, language)}
                 </span>
               )}
-              {scheme.state && (
+              {(scheme.jurisdiction || scheme.state) && (
                 <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                  {STATE_BADGES[scheme.state]?.[language] || scheme.state.toUpperCase()}
+                  {STATE_BADGES[(scheme.jurisdiction || scheme.state || "").toLowerCase()]?.[language] ||
+                    (scheme.jurisdiction || scheme.state || "").toUpperCase()}
                 </span>
               )}
             </div>
@@ -249,7 +258,8 @@ export function SchemeDetailClient({
           <p className="text-sm text-gray-500 mb-1 font-medium">{subTitle}</p>
           {scheme.department && (
             <p className="text-xs text-slate-500 mb-4">
-              {language === "hi" ? "विभाग:" : "Department:"} {scheme.department}
+              {language === "hi" ? "विभाग:" : "Department:"}{" "}
+              {localizeDepartment(scheme.department, language)}
             </p>
           )}
 
@@ -287,7 +297,7 @@ export function SchemeDetailClient({
                   {language === "hi" ? "निवास / NCR नियम:" : "Domicile & NCR Rule:"}
                 </p>
                 <p className="text-slate-600 mt-0.5">
-                  {scheme.eligibility_criteria.domicile_ncr_rule}
+                  {localizeDomicileRule(scheme.eligibility_criteria.domicile_ncr_rule, language)}
                 </p>
               </div>
               <div>
@@ -295,11 +305,11 @@ export function SchemeDetailClient({
                   {language === "hi" ? "आय सीमा व सुविधा केंद्र:" : "Income Cap & Facilitation:"}
                 </p>
                 <p className="text-slate-600 mt-0.5">
-                  {scheme.eligibility_criteria.income_cap}
+                  {localizeIncomeCap(scheme.eligibility_criteria.income_cap, language)}
                 </p>
                 {scheme.application_steps?.facilitation_center && (
                   <p className="text-blue-700 font-medium mt-1">
-                    {scheme.application_steps.facilitation_center}
+                    {localizeFacilitationCenter(scheme.application_steps.facilitation_center, language)}
                   </p>
                 )}
               </div>

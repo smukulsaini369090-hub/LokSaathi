@@ -1162,9 +1162,9 @@ export function auditSchemeDeeply(
     status = "BLOCKED_DISQUALIFIED";
     shouldShortCircuit = true;
     const topBlocker = hardFailures[0];
-    headline_hi = "❌ गड़बड़ मिली — आप इस योजना की अनिवार्य शर्त पूरी नहीं करते";
+    headline_hi = "❌ शर्त पूरी नहीं — आप इस योजना की अनिवार्य पात्रता पूरी नहीं करते";
     headline_en = "❌ Blocker Found — Core Eligibility Criteria Not Met";
-    gadbadSummary_hi = `गड़बड़ यहाँ है: ${topBlocker.title_hi} (${topBlocker.userValue_hi.replace(" ❌", "")})। ${topBlocker.remediation_hi || ""}`;
+    gadbadSummary_hi = `यहाँ शर्त पूरी नहीं हुई: ${topBlocker.title_hi} (${topBlocker.userValue_hi.replace(" ❌", "")})। ${topBlocker.remediation_hi || ""}`;
     gadbadSummary_en = `Exact Blocker: ${topBlocker.title_en} (${topBlocker.userValue_en.replace(" ❌", "")}). ${topBlocker.remediation_en || ""}`;
 
     // Find genuine eligible alternatives using live profile across remaining schemes

@@ -257,6 +257,15 @@ export function DocumentScanner({
   const handleAnalyze = async (forceWithoutMasks = false) => {
     if (!selectedFile || inFlightRef.current) return;
 
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setError(
+        language === "hi"
+          ? "ऑफ़लाइन मोड: दस्तावेज़ की AI व्याख्या के लिए इंटरनेट ज़रूरी है। आप ऊपर दी पेंसिल से निजी जानकारी (आधार/मोबाइल) छिपाकर सुरक्षित फ़ोटो अभी भी फोन में सेव कर सकते हैं।"
+          : "Offline Mode: An internet connection is needed for AI document explanation. You can still blur sensitive details above and save the safe photo locally."
+      );
+      return;
+    }
+
     if (masks.length === 0 && !forceWithoutMasks) {
       setNeedsZeroMaskConfirm(true);
       return;
@@ -329,6 +338,15 @@ export function DocumentScanner({
       if (onResult) onResult(docData);
     } catch (err: any) {
       console.warn("Doc explain fallback message shown.");
+      const isOfflineNow = typeof navigator !== "undefined" && navigator.onLine === false;
+      if (isOfflineNow) {
+        setError(
+          language === "hi"
+            ? "ऑफ़लाइन मोड: दस्तावेज़ की AI व्याख्या के लिए इंटरनेट ज़रूरी है। आप ऊपर दी पेंसिल से निजी जानकारी (आधार/मोबाइल) छिपाकर सुरक्षित फ़ोटो अभी भी फोन में सेव कर सकते हैं।"
+            : "Offline Mode: An internet connection is needed for AI document explanation. You can still blur sensitive details above and save the safe photo locally."
+        );
+        return;
+      }
       const isTimeout = err?.name === "AbortError";
       const safeServerMessage =
         !isTimeout &&

@@ -72,4 +72,44 @@ describe("SchemeDetailClient Component", () => {
     expect(screen.getByText(/नवीनतम अधिसूचना सत्यापित करें/i)).toBeInTheDocument();
     expect(document.body.textContent || "").not.toContain("[VERIFY LATEST NOTIFICATION]");
   });
+
+  it("localizes central state badge, category, department, domicile, income cap (without [VERIFY LATEST NOTIFICATION]), and facilitation center in Hindi", () => {
+    localStorage.setItem("loksaathi_lang", "hi");
+    const centralScheme: Scheme = {
+      ...mockScheme,
+      id: "IN-D5-LOC",
+      jurisdiction: "central",
+      state: "central",
+      category: "Agriculture & Animal Husbandry",
+      department: "Dept of Agriculture & Farmers Welfare",
+      eligibility_criteria: {
+        domicile_ncr_rule:
+          "All India (Central scheme applicable across Delhi NCT, Haryana, UP, Punjab, and all states/UTs subject to scheme criteria).",
+        age_range: "18+",
+        income_cap: "Up to ₹8,00,000/year [VERIFY LATEST NOTIFICATION]",
+        category_rules: "Small and marginal farmers",
+        academic_or_work_rules: "Active farmer",
+        exclusions: "Income tax payers",
+      },
+      application_steps: {
+        online: "Apply on portal",
+        offline: "Visit CSC",
+        facilitation_center: "CSC Common Service Centre / myScheme (myscheme.gov.in) / UMANG",
+      },
+    };
+
+    const { container } = render(
+      <LanguageProvider>
+        <SchemeDetailClient scheme={centralScheme} allSchemes={[centralScheme]} />
+      </LanguageProvider>
+    );
+
+    expect(screen.getByText(/🇮🇳 केंद्र सरकार/)).toBeInTheDocument();
+    expect(screen.getByText(/कृषि व पशुपालन/)).toBeInTheDocument();
+    expect(container.textContent).not.toContain("[VERIFY LATEST NOTIFICATION]");
+    expect(container.textContent).toContain("कृषि एवं किसान कल्याण विभाग");
+    expect(container.textContent).toContain("संपूर्ण भारत");
+    expect(container.textContent).toContain("कॉमन सर्विस सेंटर");
+    expect(container.textContent).toContain("सालाना ₹8,00,000 तक");
+  });
 });

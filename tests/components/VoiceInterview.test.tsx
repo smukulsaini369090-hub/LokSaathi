@@ -261,4 +261,13 @@ describe("VoiceInterview Component", () => {
       HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
     }
   });
+
+  it("hides competing occupation chips on Turn 1 while StatePicker is shown until a state is picked", async () => {
+    const { VoiceInterview } = await import("@/components/VoiceInterview");
+    render(<VoiceInterview language="hi" onProfileComplete={vi.fn()} />);
+
+    expect(screen.getByText(/अपना राज्य चुनें|Choose Your State/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "🌾 किसान भाई" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "📚 छात्र / विद्यार्थी" })).not.toBeInTheDocument();
+  });
 });

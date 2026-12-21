@@ -97,4 +97,24 @@ describe("OnboardingGuide Component", () => {
     const englishBtn = screen.getByRole("button", { name: /English/i });
     expect(englishBtn.className).toContain("min-h-[44px]");
   });
+
+  it("closes onboarding without calling window.history.back() when clicking Step 1 Terms or Privacy links", () => {
+    window.history.replaceState(null, "", "/");
+    const backSpy = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    try {
+      render(
+        <LanguageProvider>
+          <OnboardingGuide forceOpen />
+        </LanguageProvider>
+      );
+
+      const termsLink = screen.getByRole("link", { name: /नियम व शर्तें|Terms/i });
+      fireEvent.click(termsLink);
+
+      expect(backSpy).not.toHaveBeenCalled();
+      expect(localStorage.getItem(ONBOARDING_STORAGE_KEY)).toBe("true");
+    } finally {
+      backSpy.mockRestore();
+    }
+  });
 });

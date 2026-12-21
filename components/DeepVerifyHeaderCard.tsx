@@ -18,6 +18,8 @@ interface DeepVerifyHeaderCardProps {
   audit: DeepAuditResult | null;
   targetSchemeId: string;
   isLoadingScheme?: boolean;
+  verifyUnavailable?: boolean;
+  onRetryLoad?: () => void;
   language: "hi" | "en";
   onExitAudit: () => void;
 }
@@ -26,23 +28,44 @@ export function DeepVerifyHeaderCard({
   audit,
   targetSchemeId,
   isLoadingScheme = false,
+  verifyUnavailable = false,
+  onRetryLoad,
   language,
   onExitAudit,
 }: DeepVerifyHeaderCardProps) {
   const [expanded, setExpanded] = useState(false);
 
   if (!audit) {
+    const isOffline =
+      typeof navigator !== "undefined" && navigator.onLine === false;
+    const showUnavailable = verifyUnavailable && !isLoadingScheme;
     return (
       <div
         data-testid="deep-verify-header"
-        className="relative z-10 mb-3 p-3 sm:p-3.5 bg-indigo-50 border border-indigo-200 rounded-2xl shadow-sm flex items-center justify-between gap-2"
+        className={`relative z-10 mb-3 p-3 sm:p-3.5 rounded-2xl shadow-sm flex flex-wrap items-center justify-between gap-2 border ${
+          showUnavailable
+            ? "bg-amber-50 border-amber-200"
+            : "bg-indigo-50 border-indigo-200"
+        }`}
       >
-        <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-indigo-700">
+        <div className="min-w-0 flex-1">
+          <p
+            className={`text-[11px] font-bold uppercase tracking-wider ${
+              showUnavailable ? "text-amber-800" : "text-indigo-700"
+            }`}
+          >
             {language === "hi" ? "गहन पात्रता जांच" : "Deep Scheme Audit"} ({targetSchemeId})
           </p>
           <p className="text-sm font-bold text-slate-900 mt-0.5">
-            {isLoadingScheme
+            {showUnavailable
+              ? isOffline
+                ? language === "hi"
+                  ? "ऑफ़लाइन मोड: इस योजना की शर्तें अभी डाउनलोड नहीं हैं"
+                  : "Offline mode: This scheme's details are not saved offline"
+                : language === "hi"
+                ? "इस योजना की शर्तें अभी लोड नहीं हो सकीं"
+                : "Could not load scheme criteria right now"
+              : isLoadingScheme
               ? language === "hi"
                 ? "योजना की सभी शर्तें और नियम लोड हो रहे हैं..."
                 : "Loading verified scheme criteria..."
@@ -50,15 +73,33 @@ export function DeepVerifyHeaderCard({
               ? "योजना का विवरण तैयार हो रहा है..."
               : "Preparing scheme criteria..."}
           </p>
+          {showUnavailable && (
+            <p className="text-xs text-slate-700 mt-1">
+              {language === "hi"
+                ? "इंटरनेट से जुड़कर 'दोबारा कोशिश करें' दबाएं या अपनी ऑफ़लाइन सहेजी गई योजनाएं देखें।"
+                : "Connect to the internet and tap Retry, or check schemes you saved offline."}
+            </p>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={onExitAudit}
-          className="min-h-[44px] px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-indigo-200 text-xs font-bold text-slate-800 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>{language === "hi" ? "बाहर निकलें" : "Exit Audit"}</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {showUnavailable && onRetryLoad && (
+            <button
+              type="button"
+              onClick={onRetryLoad}
+              className="min-h-[44px] px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>{language === "hi" ? "दोबारा कोशिश करें" : "Retry"}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onExitAudit}
+            className="min-h-[44px] px-3 py-2 rounded-xl bg-white hover:bg-slate-100 border border-indigo-200 text-xs font-bold text-slate-800 inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>{language === "hi" ? "बाहर निकलें" : "Exit Audit"}</span>
+          </button>
+        </div>
       </div>
     );
   }
@@ -162,7 +203,7 @@ export function DeepVerifyHeaderCard({
             <span>
               {blockerCount}{" "}
               {language === "hi"
-                ? "गड़बड़"
+                ? "शर्त पूरी नहीं"
                 : blockerCount === 1
                 ? "Blocker"
                 : "Blockers"}

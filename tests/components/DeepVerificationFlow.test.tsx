@@ -290,7 +290,8 @@ describe("Deep Verification & Adaptive Discovery Flow (Pillars 1-4)", () => {
     fireEvent.submit(input.closest("form")!);
 
     const verdictCard = await screen.findByTestId("deep-verdict-card");
-    expect(verdictCard).toHaveTextContent(/गड़बड़ यहाँ है|अपात्र|Disqualified/i);
+    expect(verdictCard).toHaveTextContent(/शर्त पूरी नहीं|अपात्र|Disqualified/i);
+    expect(verdictCard).not.toHaveTextContent(/गड़बड़/);
     expect(verdictCard).toHaveTextContent(/इनकम टैक्स|tax/i);
 
     // Alternative recovery buttons must appear and trigger switch
@@ -338,7 +339,8 @@ describe("Deep Verification & Adaptive Discovery Flow (Pillars 1-4)", () => {
     // VoiceInterview DeepVerifyHeaderCard must live-sync and immediately reflect the blocker!
     await waitFor(() => {
       const headerCard = screen.getByTestId("deep-verify-header");
-      expect(headerCard).toHaveTextContent(/1 गड़बड़|1 Blocker/i);
+      expect(headerCard).toHaveTextContent(/1 शर्त पूरी नहीं|1 Blocker/i);
+      expect(headerCard).not.toHaveTextContent(/गड़बड़/);
     });
   });
 
@@ -364,6 +366,39 @@ describe("Deep Verification & Adaptive Discovery Flow (Pillars 1-4)", () => {
 
     const headerCard = await screen.findByTestId("deep-verify-header");
     expect(headerCard).toHaveTextContent(/दिल्ली वृद्धावस्था पेंशन योजना/i);
+  });
+
+  it("shows a calm offline unavailable recovery card with retry instead of spinning forever on uncached offline Deep-Verify", async () => {
+    const origOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, "onLine");
+    Object.defineProperty(Navigator.prototype, "onLine", {
+      configurable: true,
+      get: () => false,
+    });
+
+    try {
+      window.history.pushState({}, "", "/schemes?verify=DL-UNCACHED-OFFLINE");
+      global.fetch = vi.fn(async () => {
+        throw new Error("Offline");
+      }) as any;
+
+      render(
+        <LanguageProvider>
+          <SchemesPage />
+        </LanguageProvider>
+      );
+
+      expect(
+        await screen.findByText(/ऑफ़लाइन मोड: इस योजना की शर्तें अभी डाउनलोड नहीं हैं|Offline mode: This scheme's details are not saved offline/i)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /दोबारा कोशिश करें|Retry/i })
+      ).toBeInTheDocument();
+    } finally {
+      if (origOnLine) {
+        Object.defineProperty(Navigator.prototype, "onLine", origOnLine);
+      }
+      window.history.pushState({}, "", "/schemes");
+    }
   });
 
   it("renders tiered adaptive results on SchemesPage and narrows live when an adaptive chip is tapped", async () => {

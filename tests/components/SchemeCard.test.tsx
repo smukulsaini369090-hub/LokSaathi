@@ -114,4 +114,18 @@ describe("SchemeCard Component", () => {
       globalThis.window = savedWindow;
     }
   });
+
+  it("consolidates duplicate eligibility-check badge and shows distinct Details/Form Check and AI Deep-Verify CTAs with >=44px touch targets", async () => {
+    const { SchemeCard } = await import("@/components/SchemeCard");
+    render(<SchemeCard match={mockMatch} language="hi" />);
+
+    expect(screen.queryByText(/^पात्रता जांचें$/)).not.toBeInTheDocument();
+
+    const detailsLink = screen.getByRole("link", { name: /विवरण व फॉर्म जांच/i });
+    expect(detailsLink).toHaveAttribute("href", "/schemes/pm-kisan#eligibility-check");
+    expect(detailsLink.className).toContain("min-h-[44px]");
+
+    const deepVerifyCta = screen.getByRole("link", { name: /AI से 100% पात्रता जाँचें/i });
+    expect(deepVerifyCta.className).toContain("min-h-[44px]");
+  });
 });

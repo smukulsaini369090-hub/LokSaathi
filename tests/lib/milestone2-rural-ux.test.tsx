@@ -11,7 +11,7 @@ import { VoiceInterview } from "@/components/VoiceInterview";
 import SchemesPage from "@/app/schemes/page";
 import { GET as schemesApiGet } from "@/app/api/schemes/route";
 import { resetClientPacksCache } from "@/lib/client-packs";
-import { getSavedSchemes, clearAllSchemes } from "@/lib/offline";
+import { getSavedSchemes, clearAllSchemes, saveScheme } from "@/lib/offline";
 import { USER_PROFILE_STORAGE_KEY } from "@/lib/storage";
 import {
   resetSearchIndexCache,
@@ -498,5 +498,80 @@ describe("Milestone 2: D3 Rural Catalog, Sync/Async Orama, Offline Summary Mode 
 
     expect(await screen.findByText(/ऑफ़लाइन सारांश मोड|Offline Summary Mode/i)).toBeInTheDocument();
     expect(await screen.findByText(/दिल्ली वृद्धावस्था पेंशन/i)).toBeInTheDocument();
+  });
+
+  it("uses clear State + Central pack wording on SchemesPage without confusing 103/519 fraction copy", async () => {
+    const manifest = {
+      version: 1,
+      totalSchemes: 519,
+      lookupSlugs: { file: "lookup-slugs.1111aaaa.json", hash: "1111aaaa", count: 1, rawBytes: 40, gzipBytes: 30 },
+      packs: {
+        central: { file: "central.11111111.json", count: 103, hash: "11111111", rawBytes: 100, gzipBytes: 50 },
+        delhi: { file: "delhi.22222222.json", count: 95, hash: "22222222", rawBytes: 100, gzipBytes: 50 },
+      },
+    };
+    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const u = String(input);
+      if (u.endsWith("/packs/manifest.json")) {
+        return new Response(JSON.stringify(manifest), { status: 200 });
+      }
+      if (u.includes("central.")) {
+        return new Response(JSON.stringify([sampleSlimCentral]), { status: 200 });
+      }
+      return new Response("[]", { status: 200 });
+    }) as any;
+
+    const { container } = render(
+      <LanguageProvider>
+        <SchemesPage />
+      </LanguageProvider>
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /सभी योजनाएं|All Schemes/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/PM-KISAN Scheme|पीएम-किसान योजना/i)).toBeInTheDocument();
+    });
+
+    expect(container.textContent).not.toMatch(/लोड की गई \d+ \(कुल 519\)/);
+  });
+
+  it("CSC Switch Citizen confirm resets readyDocs checkboxes and clears saved IndexedDB schemes alongside profile", async () => {
+    localStorage.setItem(
+      USER_PROFILE_STORAGE_KEY,
+      JSON.stringify({ state: "delhi", age: 66, annual_income_inr: 60000 })
+    );
+    await saveScheme({
+      scheme: sampleSlimCentral,
+      match_confidence: "high",
+      match_reason_hi: "पात्र",
+      match_reason_en: "Eligible",
+      missing_fields: [],
+    });
+    expect((await getSavedSchemes()).length).toBe(1);
+
+    render(
+      <LanguageProvider>
+        <EligibilityChecker scheme={sampleSlimCentral} alternativeSchemes={[]} />
+      </LanguageProvider>
+    );
+
+    const checkboxes = await screen.findAllByRole("checkbox");
+    expect(checkboxes.length).toBeGreaterThan(0);
+    fireEvent.click(checkboxes[0]);
+    expect((checkboxes[0] as HTMLInputElement).checked).toBe(true);
+
+    const switchBtn = screen.getByTestId("csc-switch-citizen-btn");
+    fireEvent.click(switchBtn);
+    const confirmBtn = screen.getByRole("button", {
+      name: /हाँ, नया नागरिक शुरू करें|Confirm: Start New Citizen/i,
+    });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(async () => {
+      expect((await getSavedSchemes()).length).toBe(0);
+    });
+    const resetCheckboxes = screen.getAllByRole("checkbox");
+    expect((resetCheckboxes[0] as HTMLInputElement).checked).toBe(false);
   });
 });
