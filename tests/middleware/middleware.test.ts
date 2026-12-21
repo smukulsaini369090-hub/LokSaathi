@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { middleware } from "@/middleware";
+import { config, middleware } from "@/middleware";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/rate-limit", () => ({
@@ -86,5 +86,9 @@ describe("Middleware Rate Limiting", () => {
     });
     const res3 = await middleware(spoofHealthReq);
     expect(res3.headers.get("x-middleware-request-x-loksaathi-ratelimited")).toBeNull();
+  });
+
+  it("scopes Edge middleware matcher strictly to /api/:path* so HTML/static routes incur zero overhead", () => {
+    expect(config.matcher).toEqual(["/api/:path*"]);
   });
 });

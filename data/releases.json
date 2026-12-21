@@ -2,20 +2,37 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "version": "1.7.0",
+      "date": "2026-12-21",
+      "title_hi": "नया अपडेट उपलब्ध है — LokSaathi v1.7.0",
+      "title_en": "New Update Available — LokSaathi v1.7.0",
+      "highlights_hi": [
+        "सरल भाषा में अपडेट व आवाज़ पठन: अब ऐप के हर अपडेट की जानकारी साफ़ शब्दों में यहीं दिखती है और एक टैप पर 'सुनें' बटन से सुन सकते हैं।",
+        "अनलिस्टेड योजना सुरक्षा व सहायता: जो योजना अभी सूची में नहीं है, उसके लिए आधिकारिक myscheme.gov.in पोर्टल, नज़दीकी जन सेवा केंद्र (CSC) व मिलते-जुलते सरकारी विकल्प एक साथ मिलते हैं।",
+        "बेहतर मोबाइल अनुभव व चैट जवाब: साफ़ बुलेट-पॉइंट उत्तर, ऊपर से शुरू होने वाला खोज पृष्ठ, बड़े आसान बटन और तेज़ ऑफ़लाइन लोडिंग।",
+        "मज़बूत गोपनीयता व आवाज़ से टाइपिंग: बिना सर्वर पर पहचान सहेजे सटीक हिंदी/अंग्रेज़ी बोलकर खोज व सुरक्षा जांच।"
+      ],
+      "highlights_en": [
+        "Plain-Language Update Notes with Voice Readout: View every release in clear everyday words and listen aloud with one tap inside the app.",
+        "Verified Unlisted Scheme Guidance: Queries outside the curated catalog provide direct myscheme.gov.in links, CSC helpdesk guidance, helpline 1930 safety, and closest official alternatives.",
+        "Mobile Clarity & Speed: Crisp bullet-point chat answers, top-anchored scheme tabs, larger 44px touch targets, and lighter offline caching.",
+        "Stronger Privacy & Voice Input: Accurate Hindi and English voice-to-text paired with strict DPDP Act 2023 on-device privacy protection."
+      ]
+    },
+    {
       "version": "1.6.0",
       "date": "2026-12-15",
-      "baseCommit": "352bb8a",
       "title_hi": "नया अपडेट उपलब्ध है — LokSaathi v1.6.0",
       "title_en": "New Update Available — LokSaathi v1.6.0",
       "highlights_hi": [
-        "ऐप के अंदर ही नया अपडेट पॉप-अप: अब नए बदलाव आने पर GitHub खोले बिना यहीं एक टैप में अपडेट और सुधारों की सूची दिखेगी।",
+        "ऐप के अंदर ही नया अपडेट पॉप-अप: अब नए बदलाव आने पर सीधे यहीं एक टैप में अपडेट और सुधारों की सूची दिखेगी।",
         "AI सहायक सुधार: 'वरिष्ठ नागरिक (Senior Citizen)' चुनने पर अब गलत योजना लॉक नहीं होती और 'अभी योजनाएं दिखाएं' तुरंत पात्र योजनाएं दिखाता है।",
         "मोबाइल स्क्रीन पर गहन पात्रता जांच: चैट और बटन अब ऊपर वाले कार्ड के नीचे नहीं छिपते, और दस्तावेज़ों के नाम साफ हिंदी में दिखते हैं।",
         "ऑफ़लाइन व तेज़ लोडिंग: केवल आपके राज्य और केंद्र की योजनाओं के हल्के पैक लोड होते हैं, और बिना इंटरनेट भी योजनाएं 'ऑफ़लाइन सारांश मोड' में खुलती हैं।",
         "डेस्कटॉप व सुरक्षा सुधार: डेस्कटॉप पर ऊपर साफ नेविगेशन मेन्यू, विवरण पेज पर ऑफ़लाइन सहेजें (Save) बटन, और DPDP गोपनीयता सुरक्षा और मजबूत हुई।"
       ],
       "highlights_en": [
-        "In-app Update & What's Fixed Popup: Automatically notifies you with clear bullet points inside the app whenever new improvements ship — no need to check GitHub.",
+        "In-app Update & What's Fixed Popup: Automatically notifies you with clear bullet points inside the app whenever new improvements ship.",
         "Smarter AI Intake: Selecting 'Senior Citizen' no longer locks onto a single scheme, and 'Show schemes now' displays matched schemes reliably.",
         "Cleaner Mobile Deep-Verify UI: Removed sticky overlay occlusion on small 360px/390px screens, removed duplicate badges, and localized document names to Hindi.",
         "True Offline & 2G Speed: Lazy state+central packs cut mobile payload size while offline scheme links open cleanly in Offline Summary Mode.",

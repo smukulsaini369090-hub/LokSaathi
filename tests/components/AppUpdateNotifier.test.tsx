@@ -13,6 +13,19 @@ import {
 } from "@/lib/release-notes";
 import { buildReleaseManifest } from "../../scripts/build-release-manifest.mjs";
 
+const mockSpeak = vi.fn();
+const mockStop = vi.fn();
+
+vi.mock("@/hooks/useSpeechSynthesis", () => ({
+  useSpeechSynthesis: () => ({
+    speak: mockSpeak,
+    stop: mockStop,
+    isPlaying: false,
+    isSupported: true,
+    prewarmTTS: vi.fn(),
+  }),
+}));
+
 describe("In-App Release Updates & What's Fixed Notifier", () => {
   const originalFetch = global.fetch;
 
@@ -28,22 +41,42 @@ describe("In-App Release Updates & What's Fixed Notifier", () => {
     vi.restoreAllMocks();
   });
 
-  it("buildReleaseManifest emits deterministic bilingual manifest and auto-appends new commit bullets", () => {
-    const manifest = buildReleaseManifest({
+  it("buildReleaseManifest emits deterministic bilingual v1.7.0 manifest across shallow clones without scraping git commits or mentioning GitHub", () => {
+    const shallowCalls: string[] = [];
+    const shallowManifest = buildReleaseManifest({
       quiet: true,
       env: { VERCEL_GIT_COMMIT_SHA: "abc1234def5678" } as unknown as NodeJS.ProcessEnv,
       gitExec: (_root, args) => {
+        shallowCalls.push(args[0]);
         if (args[0] === "log") {
-          return "fix(ux): repair ration card filter\nfeat: add offline progress indicator";
+          throw new Error("fatal: bad object HEAD (shallow clone)");
         }
         return "abc1234";
       },
     });
 
-    expect(manifest.buildId).toMatch(/^1\.6\.0-abc1234-[a-f0-9]{8}$/);
-    expect(manifest.highlights_hi.length).toBeGreaterThanOrEqual(2);
-    expect(manifest.highlights_en[0]).toBe("Repair ration card filter");
-    expect(manifest.highlights_en[1]).toBe("Add offline progress indicator");
+    const fullHistoryManifest = buildReleaseManifest({
+      quiet: true,
+      env: { GITHUB_SHA: "abc1234def5678" } as unknown as NodeJS.ProcessEnv,
+      gitExec: (_root, args) => {
+        if (args[0] === "log") {
+          return "chore: internal ci cache tweak\nfeat(dev): raw english commit subject";
+        }
+        return "abc1234";
+      },
+    });
+
+    expect(shallowCalls).not.toContain("log");
+    expect(shallowManifest.version).toBe("1.7.0");
+    expect(shallowManifest.buildId).toMatch(/^1\.7\.0-abc1234-[a-f0-9]{8}$/);
+    expect(shallowManifest.buildId).toBe(fullHistoryManifest.buildId);
+    expect(shallowManifest.highlights_hi.length).toBeGreaterThanOrEqual(3);
+    expect(shallowManifest.highlights_en.length).toBeGreaterThanOrEqual(3);
+
+    const serialized = JSON.stringify(shallowManifest);
+    expect(serialized).not.toMatch(/GitHub/i);
+    expect(serialized).not.toMatch(/\b(chore|feat|fix|refactor)\s*:/i);
+    expect(serialized).not.toContain("नए कोड सुधार");
   });
 
   it("evaluates update states cleanly for Day-1 users, remote updates, and post-reload users", () => {
@@ -113,16 +146,59 @@ describe("In-App Release Updates & What's Fixed Notifier", () => {
     expect(dialog).toHaveTextContent(/नया अपडेट उपलब्ध है — LokSaathi v1\.7\.0/i);
     expect(dialog).toHaveTextContent("योजना खोज अब 2x तेज़ हो गई है।");
     expect(dialog).toHaveTextContent("राशन कार्ड फिल्टर में सुधार किया गया।");
+    expect(dialog.textContent).not.toMatch(/GitHub/i);
+
+    const listenBtn = screen.getByRole("button", { name: /सुनें|Listen/i });
+    expect(listenBtn.className).toContain("min-h-[44px]");
+    fireEvent.click(listenBtn);
+    expect(mockSpeak).toHaveBeenCalledTimes(1);
 
     const updateBtn = screen.getByRole("button", { name: /अभी अपडेट करें|Update & Reload/i });
     const laterBtn = screen.getByRole("button", { name: /बाद में याद दिलाएं|Remind Me Later/i });
     expect(updateBtn.className).toContain("min-h-[48px]");
     expect(laterBtn.className).toContain("min-h-[44px]");
 
-    // Escape dismisses cleanly and persists session dismissal
+    // Escape dismisses cleanly, stops audio, and persists session dismissal
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(mockStop).toHaveBeenCalled();
     expect(sessionStorage.getItem(UPDATE_DISMISSED_SESSION_KEY)).toBe("true");
+  });
+
+  it("renders just_updated as a calm non-blocking banner with >=44px Listen & Dismiss controls and zero modal interruption", async () => {
+    const bundled = getBundledRelease();
+    localStorage.setItem(SEEN_BUILD_STORAGE_KEY, "1.6.0-prev0001-deadbeef");
+
+    global.fetch = vi.fn(async () =>
+      new Response(JSON.stringify(bundled), { status: 200 })
+    ) as unknown as typeof fetch;
+
+    render(
+      <LanguageProvider>
+        <AppUpdateNotifier checkDelayMs={10} />
+      </LanguageProvider>
+    );
+
+    const banner = await screen.findByTestId("app-updated-banner");
+    expect(banner).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(banner).toHaveTextContent(new RegExp(`v${bundled.version}`));
+    expect(banner.textContent).not.toMatch(/GitHub/i);
+
+    const listenBtn = screen.getByRole("button", { name: /सुनें|Listen/i });
+    expect(listenBtn.className).toContain("min-h-[44px]");
+    fireEvent.click(listenBtn);
+    expect(mockSpeak).toHaveBeenCalledTimes(1);
+
+    const closeIconBtn = screen.getByRole("button", { name: /बंद करें|Dismiss/i });
+    const confirmBtn = screen.getByRole("button", { name: /ठीक है|Got It/i });
+    expect(closeIconBtn.className).toContain("min-h-[44px]");
+    expect(confirmBtn.className).toContain("min-h-[44px]");
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => expect(screen.queryByTestId("app-updated-banner")).not.toBeInTheDocument());
+    expect(mockStop).toHaveBeenCalled();
+    expect(localStorage.getItem(SEEN_BUILD_STORAGE_KEY)).toBe(bundled.buildId);
   });
 
   it("opens on manual loksaathi_open_release_notes trigger and fails silently when offline", async () => {

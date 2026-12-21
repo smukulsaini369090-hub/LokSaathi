@@ -221,6 +221,7 @@ describe("Milestone 1: Scheme Pack Builder, Client Loader & Governance", () => {
     const hashedHeader = vercelCfg.headers.find((h: { source: string }) => h.source.includes("[a-f0-9]{8}"));
     expect(hashedHeader?.headers[0]?.value).toBe("public, max-age=31536000, immutable");
 
-    expect(middlewareSrc).toContain("|icons|packs)");
+    expect(middlewareSrc).toContain('"/api/:path*"');
+    expect(middlewareSrc).not.toContain('"/((?!');
   });
 });

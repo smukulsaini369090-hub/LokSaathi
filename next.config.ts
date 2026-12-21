@@ -23,7 +23,7 @@ function readReleaseEnv(): { version: string; buildId: string } {
       }
     } catch {}
   }
-  return { version: "1.6.0", buildId: "1.6.0-bundled" };
+  return { version: "1.7.0", buildId: "1.7.0-bundled" };
 }
 
 const releaseEnv = readReleaseEnv();

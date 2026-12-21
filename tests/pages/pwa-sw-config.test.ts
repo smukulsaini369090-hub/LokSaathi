@@ -219,4 +219,12 @@ describe("PWA Service Worker Build Config & Runtime Caching Rules (app/sw.ts)", 
     expect(urls.some((u: string) => u.includes("/packs/"))).toBe(false);
     expect(urls.some((u: string) => u.includes("/release-manifest.json"))).toBe(false);
   });
+
+  it("keeps public/ free of unused Next.js starter SVGs and removes GitHub/fallback drift", async () => {
+    const { existsSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    for (const starterSvg of ["file.svg", "globe.svg", "next.svg", "vercel.svg", "window.svg"]) {
+      expect(existsSync(join(process.cwd(), "public", starterSvg))).toBe(false);
+    }
+  });
 });

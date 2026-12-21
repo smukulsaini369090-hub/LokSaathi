@@ -4,8 +4,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const CONVENTIONAL_PREFIX_RE = /^(?:feat|fix|perf|security|refactor|a11y|docs)(?:\([^)]+\))?:\s*/i;
-
 function readJsonSafe(filePath) {
   if (!existsSync(filePath)) return null;
   try {
@@ -24,20 +22,10 @@ function defaultGitExec(rootDir, args) {
   }).trim();
 }
 
-function humanizeCommitSubject(subject) {
-  const clean = String(subject || "")
-    .replace(CONVENTIONAL_PREFIX_RE, "")
-    .replace(/[<>\r\n\t]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!clean) return "";
-  return clean.charAt(0).toUpperCase() + clean.slice(1);
-}
-
 /**
  * Builds public/release-manifest.json deterministically at build time.
- * Uses curated bilingual entries in `data/releases.json`, and automatically appends
- * sanitized commit summaries if newer commits ship without editing `data/releases.json`.
+ * Uses strictly curated bilingual citizen-friendly release notes in `data/releases.json`
+ * (safe across shallow `fetch-depth: 1` CI/Vercel clones, never scraping git commit logs).
  */
 export function buildReleaseManifest({
   rootDir = process.cwd(),
@@ -46,20 +34,29 @@ export function buildReleaseManifest({
   quiet = false,
 } = {}) {
   const pkg = readJsonSafe(join(rootDir, "package.json")) || { version: "1.0.0" };
-  const releasesDoc = readJsonSafe(join(rootDir, "data/releases.json")) || { releases: [] };
+  const releasesDoc = readJsonSafe(join(rootDir, "data/releases.json"));
   const packsManifest = readJsonSafe(join(rootDir, "public/packs/manifest.json"));
   const catalogMeta = readJsonSafe(join(rootDir, "data/catalog-meta.json"));
 
-  const latest = Array.isArray(releasesDoc.releases) && releasesDoc.releases.length > 0
-    ? releasesDoc.releases[0]
-    : {
-        version: pkg.version || "1.0.0",
-        date: new Date().toISOString().slice(0, 10),
-        title_hi: "नया अपडेट उपलब्ध है",
-        title_en: "New Update Available",
-        highlights_hi: [],
-        highlights_en: [],
-      };
+  const latest =
+    Array.isArray(releasesDoc?.releases) && releasesDoc.releases.length > 0
+      ? releasesDoc.releases[0]
+      : null;
+
+  if (!latest || !latest.version || !latest.date) {
+    throw new Error("data/releases.json must define a latest release with version and date");
+  }
+
+  const highlightsHi = Array.isArray(latest.highlights_hi)
+    ? latest.highlights_hi.filter((s) => typeof s === "string" && s.trim().length > 0)
+    : [];
+  const highlightsEn = Array.isArray(latest.highlights_en)
+    ? latest.highlights_en.filter((s) => typeof s === "string" && s.trim().length > 0)
+    : [];
+
+  if (highlightsHi.length === 0 || highlightsEn.length === 0) {
+    throw new Error("Latest release in data/releases.json must provide curated highlights_hi and highlights_en");
+  }
 
   let commitSha = (env.VERCEL_GIT_COMMIT_SHA || env.GITHUB_SHA || "").slice(0, 7);
   if (!commitSha) {
@@ -70,50 +67,18 @@ export function buildReleaseManifest({
     }
   }
 
-  let autoCommitsEn = [];
-  if (latest.baseCommit && commitSha && commitSha !== "local" && commitSha !== latest.baseCommit) {
-    try {
-      const logOut = gitExec(rootDir, [
-        "log",
-        `${latest.baseCommit}..HEAD`,
-        "--no-merges",
-        "--max-count=6",
-        "--format=%s",
-      ]);
-      if (logOut) {
-        autoCommitsEn = logOut
-          .split(/\r?\n/)
-          .map(humanizeCommitSubject)
-          .filter((s) => s.length >= 6);
-      }
-    } catch {
-      autoCommitsEn = [];
-    }
-  }
+  const version = String(latest.version || pkg.version || "1.0.0").trim();
+  const totalSchemes = catalogMeta?.totalSchemes || packsManifest?.totalSchemes || 519;
+  const packHash = packsManifest?.lookupSlugs?.hash || "";
 
-  const baseHi = Array.isArray(latest.highlights_hi) ? latest.highlights_hi : [];
-  const baseEn = Array.isArray(latest.highlights_en) ? latest.highlights_en : [];
-
-  const mergedHi =
-    autoCommitsEn.length > 0
-      ? [
-          `नए कोड सुधार (${autoCommitsEn.length} अपडेट): ${autoCommitsEn.slice(0, 3).join(" • ")}`,
-          ...baseHi,
-        ].slice(0, 6)
-      : baseHi;
-
-  const mergedEn =
-    autoCommitsEn.length > 0 ? [...autoCommitsEn, ...baseEn].slice(0, 6) : baseEn;
-
-  const version = String(latest.version || pkg.version || "1.0.0");
   const digestInput = JSON.stringify({
     version,
-    date: latest.date,
+    date: String(latest.date).trim(),
     commitSha,
-    mergedHi,
-    mergedEn,
-    totalSchemes: catalogMeta?.totalSchemes || packsManifest?.totalSchemes || 0,
-    packHash: packsManifest?.lookupSlugs?.hash || "",
+    highlightsHi,
+    highlightsEn,
+    totalSchemes,
+    packHash,
   });
   const shortHash = createHash("sha256").update(digestInput, "utf-8").digest("hex").slice(0, 8);
   const buildId = `${version}-${commitSha}-${shortHash}`;
@@ -123,12 +88,12 @@ export function buildReleaseManifest({
     version,
     buildId,
     commit: commitSha,
-    date: latest.date || new Date().toISOString().slice(0, 10),
-    totalSchemes: catalogMeta?.totalSchemes || packsManifest?.totalSchemes || 519,
+    date: String(latest.date).trim(),
+    totalSchemes,
     title_hi: latest.title_hi || `नया अपडेट उपलब्ध है — LokSaathi v${version}`,
     title_en: latest.title_en || `New Update Available — LokSaathi v${version}`,
-    highlights_hi: mergedHi,
-    highlights_en: mergedEn,
+    highlights_hi: highlightsHi,
+    highlights_en: highlightsEn,
   };
 
   const outPath = join(rootDir, "public/release-manifest.json");

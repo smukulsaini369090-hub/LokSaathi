@@ -109,4 +109,51 @@ test.describe("LokSaathi PWA Navigation & Core Flows", () => {
     expect(onlineConsoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
+
+  test("production build enforces strict CSP (no unsafe-eval), registers active Service Worker, and renders offline cleanly", async ({
+    page,
+    context,
+  }) => {
+    const pageErrors: string[] = [];
+    const onlineConsoleErrors: string[] = [];
+    let isOfflinePhase = false;
+
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error" && !isOfflinePhase) {
+        onlineConsoleErrors.push(msg.text());
+      }
+    });
+
+    const homeRes = await page.goto("/", { waitUntil: "networkidle" });
+    expect(homeRes?.status()).toBe(200);
+
+    const csp = homeRes?.headers()["content-security-policy"] || "";
+    expect(csp).toContain("default-src 'self'");
+    expect(csp).toContain("worker-src 'self'");
+
+    const isProdRun = Boolean(process.env.CI) || process.env.PLAYWRIGHT_PROD === "1";
+    if (isProdRun) {
+      expect(csp).not.toContain("'unsafe-eval'");
+
+      const swReady = await page.evaluate(async () => {
+        if (!("serviceWorker" in navigator)) return false;
+        const reg = await navigator.serviceWorker.ready;
+        return Boolean(reg.active);
+      });
+      expect(swReady).toBe(true);
+
+      await page.goto("/offline", { waitUntil: "networkidle" });
+      await expect(page.getByText(/ऑफ़लाइन|Offline/i).first()).toBeVisible();
+
+      isOfflinePhase = true;
+      await context.setOffline(true);
+      await page.goto("/", { waitUntil: "domcontentloaded" });
+      await expect(page.locator("h1")).toBeVisible();
+      await context.setOffline(false);
+    }
+
+    expect(onlineConsoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
 });
