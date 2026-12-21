@@ -6,6 +6,7 @@ import {
 } from "@/lib/scheme-verifier";
 import { loadAllSchemes, findSchemeByIdOrCode } from "@/lib/schemes-loader";
 import type { CitizenProfile } from "@/lib/citizen-profile-store";
+import type { Scheme } from "@/lib/scheme-types";
 
 describe("Deep Scheme Verification Engine (lib/scheme-verifier.ts)", () => {
   const allSchemes = loadAllSchemes();
@@ -192,5 +193,46 @@ describe("Deep Scheme Verification Engine (lib/scheme-verifier.ts)", () => {
     expect(parseSchemeVerifyReply("bank Aadhaar linked hai", undefined, "isBankAadhaarSeeded")).toEqual({
       profilePatch: { isBankAadhaarSeeded: true, has_bank_account: true },
     });
+  });
+
+  it("does NOT allow naive .includes() on Applicant Aadhaar or plain Bank Account to satisfy Parents/Spouses Aadhaar or NPCI-DBT requirements", () => {
+    const ladliLikeScheme: Scheme = {
+      ...(allSchemes.find((s) => s.id === "DL-001") || allSchemes[0]),
+      id: "TEST-HOLDER-MATCH",
+      documents_required: [
+        "Parents' Aadhaar & Delhi Residence/Domicile",
+        "Both Spouses' Aadhaar & Delhi Domicile",
+        "बैंक पासबुक (आधार एनपीसीआई लिंक)",
+      ],
+      eligibility: { must_match_all: [], must_match_none: [] },
+      eligibility_criteria: {
+        domicile_ncr_rule: "Delhi resident",
+        age_range: "All",
+        income_cap: "None",
+        category_rules: "All",
+        academic_or_work_rules: "None",
+        exclusions: "None",
+      },
+    };
+
+    const applicantOnlyProfile: CitizenProfile = {
+      state: "delhi",
+      age: 35,
+      annual_income_inr: 60000,
+      is_income_tax_payer: false,
+      is_government_employee: false,
+      hasGovtEmployeeInFamily: false,
+      has_bank_account: true,
+      isBankAadhaarSeeded: false,
+      residencyYears: 5,
+      documentsOwned: ["आधार कार्ड", "Aadhaar", "बैंक खाता पासबुक"],
+    };
+
+    const audit = auditSchemeDeeply(ladliLikeScheme, applicantOnlyProfile, allSchemes, "hi");
+    const gapDocs = audit.documentGaps.map((g) => g.documentName);
+    expect(gapDocs).toContain("Parents' Aadhaar & Delhi Residence/Domicile");
+    expect(gapDocs).toContain("Both Spouses' Aadhaar & Delhi Domicile");
+    expect(gapDocs).toContain("बैंक पासबुक (आधार एनपीसीआई लिंक)");
+    expect(audit.status).not.toBe("VERIFIED_ELIGIBLE");
   });
 });

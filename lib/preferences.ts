@@ -149,6 +149,7 @@ export async function eraseAllLocalUserData(): Promise<void> {
   if (typeof window !== "undefined") {
     try {
       clearStoredUserProfile();
+      localStorage.removeItem("loksaathi_doc_checklist_v1");
       clearStoredApiKey();
       localStorage.removeItem(PREFERENCES_STORAGE_KEY);
       localStorage.removeItem("loksaathi_onboarding_v1_done");
@@ -175,6 +176,7 @@ export async function eraseAllLocalUserData(): Promise<void> {
         new CustomEvent(PREFERENCES_UPDATED_EVENT, { detail: getDefaultPreferences() })
       );
       window.dispatchEvent(new Event("loksaathi_data_erased"));
+      window.dispatchEvent(new CustomEvent("loksaathi_doc_checklist_updated", { detail: {} }));
     } catch {}
   }
 

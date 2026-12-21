@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Bookmark, Search, WifiOff } from "lucide-react";
 import { SchemeCard } from "@/components/SchemeCard";
+import { SavedDocumentChecklist } from "@/components/SavedDocumentChecklist";
 import { useLanguage } from "@/components/LanguageContext";
 import { getSavedSchemes } from "@/lib/offline";
 import type { SchemeMatch } from "@/lib/scheme-matcher";
@@ -97,6 +98,11 @@ export default function SavedPage() {
 
       {!loading && savedSchemes.length > 0 && (
         <div className="space-y-4">
+          <SavedDocumentChecklist
+            savedSchemes={savedSchemes}
+            language={language}
+            onCitizenReset={() => setSavedSchemes([])}
+          />
           {savedSchemes.map((m) => (
             <SchemeCard
               key={m.scheme.id}

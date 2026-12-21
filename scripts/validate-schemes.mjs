@@ -209,6 +209,31 @@ export function validateSchemesDataset({
     }
   }
 
+  // 8. Canonical document label & holder/qualifier separation audit
+  const labelsPath = join(rootDir, "data/document-labels.json");
+  if (existsSync(labelsPath)) {
+    const labelsData = JSON.parse(readFileSync(labelsPath, "utf-8"));
+    const canonical = labelsData.canonical;
+    if (
+      !canonical ||
+      typeof canonical.holders !== "object" ||
+      typeof canonical.qualifiers !== "object" ||
+      typeof canonical.labels !== "object" ||
+      Array.isArray(canonical.labels)
+    ) {
+      errors.push("data/document-labels.json: missing canonical document grouping metadata");
+    } else {
+      for (const [k, v] of Object.entries(canonical.labels)) {
+        if (typeof v !== "string" || !v.trim()) {
+          errors.push(`data/document-labels.json: empty canonical label for "${k}"`);
+        }
+      }
+      if (Object.keys(canonical.labels).length < 20) {
+        errors.push(`data/document-labels.json: expected >= 20 canonical labels, got ${Object.keys(canonical.labels).length}`);
+      }
+    }
+  }
+
   return {
     ok: errors.length === 0,
     totalSchemes: files.length,

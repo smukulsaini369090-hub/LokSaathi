@@ -6,7 +6,7 @@
  */
 import rawDocumentLabels from "@/data/document-labels.json";
 
-const LABELS_DATA = rawDocumentLabels as {
+const LABELS_DATA = rawDocumentLabels as unknown as {
   version: number;
   enMap: Record<string, string>;
   extraHiMap: Record<string, string>;

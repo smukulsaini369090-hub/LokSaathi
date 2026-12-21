@@ -48,6 +48,7 @@ describe("Preferences & Permissions Store (lib/preferences.ts)", () => {
   it("eraseAllLocalUserData removes citizen profile, preferences, receipt checklists, onboarding keys, CacheStorage, and loksaathi-db", async () => {
     localStorage.setItem("loksaathi_user_profile", JSON.stringify({ state: "delhi", age: 30 }));
     localStorage.setItem("loksaathi_receipt_ack_pm-kisan", JSON.stringify({ gotReceipt: true }));
+    localStorage.setItem("loksaathi_doc_checklist_v1", JSON.stringify({ aadhaar_self: true }));
     localStorage.setItem("loksaathi_onboarding_v1_done", "true");
     savePreferenceUpdate({ mic: "allowed" });
 
@@ -69,6 +70,7 @@ describe("Preferences & Permissions Store (lib/preferences.ts)", () => {
 
     expect(localStorage.getItem("loksaathi_user_profile")).toBeNull();
     expect(localStorage.getItem("loksaathi_receipt_ack_pm-kisan")).toBeNull();
+    expect(localStorage.getItem("loksaathi_doc_checklist_v1")).toBeNull();
     expect(localStorage.getItem("loksaathi_onboarding_v1_done")).toBeNull();
     expect(localStorage.getItem(PREFERENCES_STORAGE_KEY)).toBeNull();
     expect(deletedCaches).toEqual(["schemes-catalog-cache", "pages"]);

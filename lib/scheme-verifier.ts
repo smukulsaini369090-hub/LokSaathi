@@ -22,6 +22,8 @@ import {
 } from "@/lib/scheme-matcher";
 import { detectSchemeRedirect, type SchemeRedirectEntry } from "@/lib/scheme-redirects";
 import { stripVerificationTags } from "@/lib/eligibility-core";
+import { inferDocumentMeta } from "@/lib/doc-meta";
+import { getDocChecklistMap, isDocumentSatisfied } from "@/lib/doc-checklist";
 import type { CitizenProfile } from "@/lib/citizen-profile-shared";
 
 function translateDocLabelLightweight(doc: string, language: "hi" | "en"): string {
@@ -919,8 +921,18 @@ function evaluateSingleDeepSpec(
       // Fallback: if delhi_domicile_confirmed is unset, allow confirmed residencyYears >= 1 or Domicile doc to pass
       if (spec.storageKey === "delhi_domicile_confirmed") {
         if (profile.state && profile.state !== "delhi") return "fail";
-        const docs = (profile.documentsOwned || []).join(" ").toLowerCase();
-        if (/residence|domicile|निवास/.test(docs)) return "pass";
+        const checklist = getDocChecklistMap();
+        const ownedCanons = (profile.documentsOwned || [])
+          .map((d) => inferDocumentMeta(d))
+          .filter((c) => checklist[c.key] !== false);
+        const hasDelhiDomicileDoc = ownedCanons.some(
+          (c) =>
+            c.holder === "self" &&
+            (c.qualifiers.includes("delhi_domicile") || c.baseFamily === "domicile") &&
+            !c.qualifiers.includes("punjab_domicile") &&
+            !c.qualifiers.includes("up_domicile")
+        );
+        if (hasDelhiDomicileDoc) return "pass";
       }
       return "unknown";
     }
@@ -980,23 +992,63 @@ function evaluateSingleDeepSpec(
 }
 
 function checkDocumentReady(doc: string, profile: CitizenProfile): boolean {
-  const owned = (profile.documentsOwned || []).map((d) => d.toLowerCase());
-  const lowDoc = doc.toLowerCase();
-  if (owned.some((o) => o === lowDoc || lowDoc.includes(o) || o.includes(lowDoc))) {
+  const checklist = getDocChecklistMap();
+  const target = inferDocumentMeta(doc);
+
+  if (checklist[target.key] === false || checklist[(doc || "").trim()] === false) {
+    return false;
+  }
+
+  if (isDocumentSatisfied(doc, profile, checklist)) {
     return true;
   }
-  if (/बैंक|पासबुक|bank|passbook/.test(lowDoc) && (profile.isBankAadhaarSeeded || profile.has_bank_account)) {
-    return true;
+
+  if (target.baseFamily === "bank" && target.holder === "self") {
+    if (target.qualifiers.includes("npci_dbt")) {
+      return profile.isBankAadhaarSeeded === true;
+    }
+    if (
+      !target.qualifiers.includes("personal_account") &&
+      !target.qualifiers.includes("six_months") &&
+      !target.qualifiers.includes("cbdc") &&
+      (profile.isBankAadhaarSeeded || profile.has_bank_account)
+    ) {
+      return true;
+    }
   }
-  if (/राशन|ration/.test(lowDoc) && profile.rationCardType && profile.rationCardType !== "none") {
-    return true;
+
+  if (target.baseFamily === "ration" && (target.holder === "self" || target.holder === "family")) {
+    const rc = profile.rationCardType;
+    if (target.qualifiers.includes("bpl_nfsa")) {
+      return Boolean(profile.is_bpl || rc === "BPL" || rc === "AAY" || rc === "PHH");
+    }
+    if (!target.qualifiers.includes("ppp_verified") && rc && rc !== "none") {
+      return true;
+    }
   }
-  if (/निवास|residence|domicile/.test(lowDoc) && typeof profile.residencyYears === "number" && profile.residencyYears >= 1) {
-    return true;
+
+  if (target.baseFamily === "domicile" && target.holder === "self") {
+    const yrs = typeof profile.residencyYears === "number" ? profile.residencyYears : 0;
+    const minYrs = target.qualifiers.includes("residency_10yr")
+      ? 10
+      : target.qualifiers.includes("residency_5yr")
+      ? 5
+      : target.qualifiers.includes("residency_3yr")
+      ? 3
+      : 1;
+    const stateOk =
+      target.qualifiers.includes("delhi_domicile")
+        ? !profile.state || profile.state === "delhi"
+        : target.qualifiers.includes("punjab_domicile")
+        ? !profile.state || profile.state === "punjab"
+        : target.qualifiers.includes("up_domicile")
+        ? !profile.state || profile.state === "up"
+        : true;
+    if (stateOk && yrs >= minYrs) {
+      return true;
+    }
   }
-  if (/bpl|अंत्योदय/.test(lowDoc) && (profile.is_bpl || profile.rationCardType === "AAY" || profile.rationCardType === "BPL")) {
-    return true;
-  }
+
   return false;
 }
 

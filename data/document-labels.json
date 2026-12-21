@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "enMap": {
     "12वीं की मार्कशीट": "12th Class Marksheet",
     "90 दिन के निर्माण कार्य का प्रमाण (ठेकेदार/नियोक्ता द्वारा)": "90 Days Construction Work Proof (from Contractor/Employer)",
@@ -331,5 +331,190 @@
     "victim/heir aadhaar & delhi address proof": "पीड़ित / वारिस का आधार एवं दिल्ली पता प्रमाण",
     "worker & child aadhaar": "श्रमिक एवं बच्चे का आधार कार्ड",
     "worker aadhaar & delhi work/residence proof": "श्रमिक का आधार एवं दिल्ली कार्य / निवास प्रमाण"
+  },
+  "canonical": {
+    "holders": {
+      "self": [
+        "आवेदक / स्वयं",
+        "Applicant"
+      ],
+      "parents": [
+        "माता-पिता / अभिभावक",
+        "Parents / Guardian"
+      ],
+      "parents_child": [
+        "बच्चा व माता-पिता",
+        "Child & Parents"
+      ],
+      "both_spouses": [
+        "पति-पत्नी दोनों",
+        "Both Spouses"
+      ],
+      "spouse": [
+        "जीवनसाथी",
+        "Spouse"
+      ],
+      "mother_husband": [
+        "माता व पति",
+        "Mother & Husband"
+      ],
+      "bride": [
+        "दुल्हन / कन्या",
+        "Bride / Daughter"
+      ],
+      "groom": [
+        "वर / दूल्हा",
+        "Groom"
+      ],
+      "child": [
+        "बच्चा / पुत्री",
+        "Child / Daughter"
+      ],
+      "family": [
+        "पूरा परिवार",
+        "Family"
+      ],
+      "nominee_heir": [
+        "नॉमिनी / वारिस",
+        "Nominee / Heir"
+      ],
+      "deceased": [
+        "मृतक सदस्य",
+        "Deceased"
+      ],
+      "entity": [
+        "संस्था / आवेदक",
+        "Entity"
+      ]
+    },
+    "qualifiers": {
+      "npci_dbt": [
+        "आधार-NPCI लिंक (DBT)",
+        "Aadhaar-NPCI / DBT"
+      ],
+      "aadhaar_linked": [
+        "आधार लिंक",
+        "Aadhaar-Linked"
+      ],
+      "delhi_domicile": [
+        "दिल्ली निवास",
+        "Delhi"
+      ],
+      "punjab_domicile": [
+        "पंजाब निवास",
+        "Punjab"
+      ],
+      "up_domicile": [
+        "UP निवास",
+        "UP"
+      ],
+      "residency_3yr": [
+        "3 वर्ष निवास",
+        "3-Yr"
+      ],
+      "residency_5yr": [
+        "5 वर्ष निवास शर्त",
+        "5-Yr Residency"
+      ],
+      "residency_10yr": [
+        "10 वर्ष निवास",
+        "10-Yr"
+      ],
+      "age_18plus": [
+        "18+ आयु",
+        "18+"
+      ],
+      "age_21plus": [
+        "21+ आयु",
+        "21+"
+      ],
+      "age_58plus": [
+        "58+ आयु",
+        "58+"
+      ],
+      "age_60plus": [
+        "60+ आयु",
+        "60+"
+      ],
+      "age_70plus": [
+        "70+ आयु",
+        "70+"
+      ],
+      "cmo_40pct": [
+        "≥40% दिव्यांगता",
+        ">=40% Disability"
+      ],
+      "mla_gazetted": [
+        "राजपत्रित/विधायक",
+        "MLA/Gazetted"
+      ],
+      "self_attested": [
+        "स्व-घोषणा",
+        "Self-Attested"
+      ],
+      "tehsildar": [
+        "तहसीलदार",
+        "Tehsildar"
+      ],
+      "sdm": [
+        "SDM जारी",
+        "SDM"
+      ],
+      "bpl_nfsa": "BPL / NFSA",
+      "ppp_verified": [
+        "PPP सत्यापित",
+        "PPP"
+      ],
+      "income_cap": [
+        "आय सीमा शर्त",
+        "Income Cap"
+      ],
+      "six_months": [
+        "6 माह",
+        "6 Mo"
+      ],
+      "original_copy": [
+        "मूल",
+        "Orig"
+      ],
+      "delhi_board": [
+        "दिल्ली बोर्ड",
+        "Delhi Brd"
+      ],
+      "personal_account": [
+        "व्यक्तिगत खाता",
+        "Personal Acct"
+      ],
+      "cbdc": "CBDC",
+      "emergency_relaxed": [
+        "आपातकाल शिथिल",
+        "Emergency"
+      ]
+    },
+    "labels": {
+      "aadhaar_self": "Aadhaar Card",
+      "aadhaar_or_id": "Aadhaar Card or Voter ID Card",
+      "bank_self": "Bank Account Passbook",
+      "bank_npci_dbt": "Bank Passbook (Aadhaar NPCI Seeded)",
+      "income_family": "Family Income Certificate",
+      "income_self_decl": "Income Certificate / Self-Declaration",
+      "ration_family": "Ration Card or Family Identity Document",
+      "ration_ppp": "Parivar Pehchan Patra (PPP Family ID)",
+      "ration_bpl": "BPL Ration Card",
+      "mobile_self": "Active Mobile Number",
+      "mobile_aadhaar_linked": "Aadhaar-linked Mobile Number",
+      "photo_self": "Passport-Size Photograph",
+      "age_self": "Age Proof Certificate",
+      "marriage_proof_spouses": "Wedding Invitation Card / Marriage Certificate",
+      "marksheet_prev": "Previous Class Marksheet",
+      "bonafide_self": "Bonafide Student Certificate from Institution",
+      "dbocwwb_self": "DBOCWWB Registration Card",
+      "land_records_self": "Land Records (Khatauni / Jamabandi)",
+      "project_dpr_self": "Project Report",
+      "mcp_card": "MCP Card (Mother & Child Protection Card)",
+      "electricity_bill_self": "Electricity Bill / Home Address Proof",
+      "income_self": "Income Certificate",
+      "domicile_self": "Residence / Domicile Certificate"
+    }
   }
 }

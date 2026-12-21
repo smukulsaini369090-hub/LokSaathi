@@ -28,6 +28,13 @@ import { getJurisdictionDisplayName } from "@/lib/jurisdictions";
 import { useSpeechSynthesis } from "@/hooks/useSpeechSynthesis";
 import { ensureSafeHttpUrl } from "@/lib/anti-dalal";
 import { translateDocumentName } from "@/lib/document-labels";
+import { inferDocumentMeta } from "@/lib/doc-meta";
+import {
+  getDocChecklistMap,
+  setDocChecklistItem,
+  clearDocChecklist,
+  subscribeDocChecklist,
+} from "@/lib/doc-checklist";
 import type { Scheme } from "@/lib/scheme-types";
 import type { UserProfile } from "@/lib/scheme-matcher";
 import {
@@ -96,9 +103,23 @@ export function EligibilityChecker({
       }
     };
 
+    const syncChecklist = (nextMap: Record<string, boolean>) => {
+      const nextReady: Record<string, boolean> = {};
+      for (const d of scheme.documents_required || []) {
+        const key = inferDocumentMeta(d).key;
+        if (nextMap[key] === true) nextReady[d] = true;
+      }
+      setReadyDocs(nextReady);
+    };
+    syncChecklist(getDocChecklistMap());
+    const unsubChecklist = subscribeDocChecklist(syncChecklist);
+
     window.addEventListener(PROFILE_UPDATED_EVENT, handleProfileUpdate);
-    return () => window.removeEventListener(PROFILE_UPDATED_EVENT, handleProfileUpdate);
-  }, [initialProfile]);
+    return () => {
+      window.removeEventListener(PROFILE_UPDATED_EVENT, handleProfileUpdate);
+      unsubChecklist();
+    };
+  }, [initialProfile, scheme.documents_required]);
 
   // Compute audit result deterministically
   const audit: EligibilityAuditResult = useMemo(() => {
@@ -135,6 +156,7 @@ export function EligibilityChecker({
 
   const handleSwitchCitizenConfirmed = () => {
     clearStoredUserProfile();
+    clearDocChecklist();
     setProfile({});
     setReadyDocs({});
     setExpandedDocGuide(null);
@@ -145,7 +167,9 @@ export function EligibilityChecker({
   };
 
   const toggleDocCheck = (docName: string) => {
-    setReadyDocs((prev) => ({ ...prev, [docName]: !prev[docName] }));
+    const nextChecked = !readyDocs[docName];
+    setDocChecklistItem(docName, nextChecked);
+    setReadyDocs((prev) => ({ ...prev, [docName]: nextChecked }));
   };
 
   const handleAudioPlayback = () => {
