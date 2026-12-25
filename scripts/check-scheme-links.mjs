@@ -316,8 +316,11 @@ export async function safeAuditUrl(rawUrl, options) {
         signal: AbortSignal.timeout(timeoutMs),
       });
 
-      // Some NIC/Gov portals reject HEAD with 405/501; fall back to bounded GET on that hop only.
-      if (reqMethod === "HEAD" && (res.status === 405 || res.status === 501)) {
+      // Some NIC/Gov portals reject HEAD with 400/403/404/405/501; fall back to bounded GET on that hop only.
+      if (
+        reqMethod === "HEAD" &&
+        (res.status === 400 || res.status === 403 || res.status === 404 || res.status === 405 || res.status === 501)
+      ) {
         await res.body?.cancel?.().catch(() => {});
         res = await fetchImpl(currentUrl, {
           method: "GET",
@@ -989,6 +992,18 @@ export async function runFreshnessAudit(options = {}) {
     writeFileSync(exportUrlsPath, `${uniqueUrls.join("\n")}\n`, "utf-8");
   }
 
+  const canonicalUrlKey = (raw) => {
+    try {
+      const u = new URL(String(raw || "").trim());
+      u.hostname = u.hostname.toLowerCase();
+      if (u.pathname === "/" && !u.search && !u.hash) {
+        return `${u.protocol}//${u.host}`;
+      }
+      return u.href;
+    } catch {
+      return String(raw || "").trim().replace(/\/+$/, "");
+    }
+  };
   const brokenByUrl = new Map();
   const priorityReason = (reason) => {
     const r = String(reason || "").toLowerCase();
@@ -1004,9 +1019,10 @@ export async function runFreshnessAudit(options = {}) {
       ...entry,
       category: classifyLinkFailure(entry),
     };
-    const existing = brokenByUrl.get(normalized.url);
+    const key = canonicalUrlKey(normalized.url);
+    const existing = brokenByUrl.get(key);
     if (!existing) {
-      brokenByUrl.set(normalized.url, normalized);
+      brokenByUrl.set(key, normalized);
       return;
     }
     const existingScore = priorityReason(existing.reason);
@@ -1021,7 +1037,7 @@ export async function runFreshnessAudit(options = {}) {
             status: existing.status ?? normalized.status,
           };
     merged.category = classifyLinkFailure(merged);
-    brokenByUrl.set(normalized.url, merged);
+    brokenByUrl.set(key, merged);
   };
 
   let lycheeToolError = false;
