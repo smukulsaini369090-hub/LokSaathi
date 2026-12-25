@@ -14,6 +14,9 @@ import {
   selectRollingBotIssue,
   extractEmbeddedState,
   renderRollingIssueBody,
+  classifyLinkFailure,
+  summarizeFailureCategories,
+  runFreshnessAudit,
   auditCircularTargets,
   LYCHEE_TIMEOUT_MS,
   MAX_AUDIT_REDIRECTS,
@@ -371,5 +374,82 @@ describe("Milestone 3 (D5): SSRF-Hardened Weekly Freshness Audit & Rolling Bot D
     for (const ref of usesMatches) {
       expect(ref, `Action ${ref} must be pinned to 40-char SHA`).toMatch(/@[a-f0-9]{40}$/);
     }
+  });
+
+  it("classifies flagged links into actionable triage buckets and deduplicates lychee + safeAuditUrl entries", async () => {
+    expect(classifyLinkFailure({ status: 404, reason: "Not Found" })).toBe("confirmed_broken_or_moved");
+    expect(classifyLinkFailure({ status: 301, reason: "off_gov_redirect" })).toBe("confirmed_broken_or_moved");
+    expect(classifyLinkFailure({ status: null, reason: "SSL certificate expired" })).toBe("tls_or_cert_issue");
+    expect(classifyLinkFailure({ status: 403, reason: "Rejected status code: 403 Forbidden" })).toBe("likely_bot_blocked");
+    expect(classifyLinkFailure({ status: 503, reason: "Service Unavailable" })).toBe("transient_or_geo_blocked");
+    expect(classifyLinkFailure({ status: null, reason: "Connection failed" })).toBe("transient_or_geo_blocked");
+
+    const counts = summarizeFailureCategories([
+      { status: 404, reason: "Not Found" },
+      { status: 403, reason: "Forbidden" },
+      { status: null, reason: "SSL certificate expired" },
+      { status: null, reason: "Connection failed" },
+    ]);
+    expect(counts).toEqual({
+      confirmed_broken_or_moved: 1,
+      tls_or_cert_issue: 1,
+      likely_bot_blocked: 1,
+      transient_or_geo_blocked: 1,
+    });
+
+    const rendered = renderRollingIssueBody({
+      auditedAt: "2026-12-25T00:00:00Z",
+      totalSchemes: 4,
+      totalUrls: 4,
+      brokenLinks: [
+        { id: "S1", name: "Bot", url: "https://a.gov.in/", reason: "Forbidden", status: 403 },
+        { id: "S2", name: "Dead", url: "https://b.gov.in/", reason: "Not Found", status: 404 },
+      ],
+      circularUpdates: [],
+      state: { lastRunAt: "2026-12-25T00:00:00Z", circularHashes: {} },
+    });
+    expect(rendered).toContain("### Triage Summary");
+    expect(rendered.indexOf("Confirmed Broken, Moved, or Off-Gov Redirects")).toBeLessThan(
+      rendered.indexOf("Likely Bot-Blocked / WAF")
+    );
+
+    const mockSpawn = (_cmd: string, args: string[]) => {
+      const outFile = args[args.indexOf("--output") + 1];
+      writeFileSync(
+        outFile,
+        JSON.stringify({
+          total: 1,
+          successful: 0,
+          errors: 1,
+          fail_map: {
+            "scheme-urls.txt": [
+              { url: "https://dup.gov.in/", status: { code: 403, text: "Rejected status code: 403 Forbidden" } },
+            ],
+          },
+        }),
+        "utf-8"
+      );
+      return { status: 2, error: null };
+    };
+
+    const auditRes = await runFreshnessAudit({
+      argv: ["node", "check-scheme-links.mjs", "--audit", "--lychee"],
+      allowlist,
+      links: [
+        {
+          id: "dup-1",
+          scheme_code: "IN-999",
+          name: "Dup Scheme",
+          apply_url: "https://dup.gov.in/",
+          source_url: "https://dup.gov.in/",
+          circular_url: "",
+        },
+      ],
+      lookupImpl: async () => [{ address: "164.100.10.20", family: 4 }],
+      fetchImpl: (async () => new Response("Forbidden", { status: 403 })) as unknown as typeof fetch,
+      spawnImpl: mockSpawn as never,
+    });
+    expect(auditRes.brokenCount).toBe(1);
+    expect(auditRes.categoryCounts.likely_bot_blocked).toBe(1);
   });
 });

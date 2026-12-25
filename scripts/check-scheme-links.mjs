@@ -750,25 +750,103 @@ export function extractEmbeddedState(body) {
 }
 
 /**
+ * Classifies a flagged scheme portal link so genuine broken/moved URLs and TLS errors
+ * are separated from WAF bot-blocking (403/429) and transient/geo-blocked timeouts.
+ * @param {{ status?: number | null, reason?: string }} entry
+ * @returns {"confirmed_broken_or_moved" | "tls_or_cert_issue" | "likely_bot_blocked" | "transient_or_geo_blocked"}
+ */
+export function classifyLinkFailure(entry) {
+  const status = typeof entry?.status === "number" ? entry.status : null;
+  const reason = String(entry?.reason || "").toLowerCase();
+
+  const confirmedReasons = new Set([
+    "off_gov_redirect",
+    "non_https_url",
+    "invalid_url",
+    "disallowed_host",
+    "broken_redirect",
+    "too_many_redirects",
+    "invalid_redirect",
+  ]);
+  if (confirmedReasons.has(reason) || status === 404 || status === 410 || status === 451) {
+    return "confirmed_broken_or_moved";
+  }
+
+  if (
+    /ssl|tls|certificate|cert expired|not trusted|unable to get local issuer|self.signed/.test(
+      reason
+    )
+  ) {
+    return "tls_or_cert_issue";
+  }
+
+  if (status === 403 || status === 429 || status === 406 || /forbidden|too many requests|waf/.test(reason)) {
+    return "likely_bot_blocked";
+  }
+
+  if (
+    (status !== null && status >= 500 && status <= 599) ||
+    status === 400 ||
+    status === 408 ||
+    /timeout|connection failed|connection reset|network_error|network error|dns_error|dns_no_records|econn|enotfound/.test(
+      reason
+    )
+  ) {
+    return "transient_or_geo_blocked";
+  }
+
+  return "transient_or_geo_blocked";
+}
+
+/**
+ * Counts flagged links by triage category.
+ * @param {Array<{ status?: number | null, reason?: string, category?: string }>} entries
+ */
+export function summarizeFailureCategories(entries) {
+  const counts = {
+    confirmed_broken_or_moved: 0,
+    tls_or_cert_issue: 0,
+    likely_bot_blocked: 0,
+    transient_or_geo_blocked: 0,
+  };
+  for (const item of entries || []) {
+    const cat = item.category || classifyLinkFailure(item);
+    if (cat in counts) counts[cat]++;
+  }
+  return counts;
+}
+
+const FAILURE_SECTIONS = [
+  ["confirmed_broken_or_moved", "Confirmed Broken, Moved, or Off-Gov Redirects (Fix First)", 60],
+  ["tls_or_cert_issue", "TLS / Certificate Issues (Verify Renewal / Chain)", 40],
+  ["likely_bot_blocked", "Likely Bot-Blocked / WAF (403 / 429 — Check in Browser)", 40],
+  ["transient_or_geo_blocked", "Transient, Timeout, or Geo-Blocked Connections", 40],
+];
+
+/**
  * Renders a sanitized rolling GitHub Issue digest + embedded JSON state comment.
  * @param {{
  *   auditedAt: string,
  *   totalSchemes: number,
  *   totalUrls: number,
- *   brokenLinks: Array<{ id?: string, name?: string, url: string, finalUrl?: string, reason?: string, status?: number | null }>,
+ *   brokenLinks: Array<{ id?: string, name?: string, url: string, finalUrl?: string, reason?: string, status?: number | null, category?: string }>,
  *   circularUpdates: Array<{ id?: string, scheme_code?: string, name?: string, circular_url: string, prevHash: string, nextHash: string }>,
  *   state: { lastRunAt: string, circularHashes: Record<string, string> },
  * }} report
  */
 export function renderRollingIssueBody(report) {
-  const broken = report.brokenLinks || [];
+  const broken = (report.brokenLinks || []).map((item) => ({
+    ...item,
+    category: item.category || classifyLinkFailure(item),
+  }));
+  const counts = summarizeFailureCategories(broken);
   const circular = report.circularUpdates || [];
   const lines = [
     "## LokSaathi Weekly Scheme Freshness & Redirect Audit",
     "",
     `- **Last Audited (UTC):** \`${sanitizeExternalText(report.auditedAt, 64)}\``,
     `- **Schemes Scanned:** ${Number(report.totalSchemes || 0)} (${Number(report.totalUrls || 0)} static portal links)`,
-    `- **Broken / Off-Gov Flagged Links:** ${broken.length}`,
+    `- **Unique Flagged URLs:** ${broken.length}`,
     `- **Opt-In Circular PDF Updates:** ${circular.length}`,
     "",
   ];
@@ -776,21 +854,33 @@ export function renderRollingIssueBody(report) {
   if (broken.length === 0) {
     lines.push("All audited civic scheme portals passed HTTP `< 400`, SSRF IP checks, and `.gov.in`/allowlist redirect verification.");
   } else {
-    lines.push("### Flagged Links Requiring Manual Check");
+    lines.push("### Triage Summary");
     lines.push("");
-    lines.push("| Scheme | URL | Destination / Reason | Status |");
-    lines.push("| :--- | :--- | :--- | :--- |");
-    for (const item of broken.slice(0, 60)) {
-      const schemeCell = sanitizeExternalText(`${item.id || "—"} — ${item.name || ""}`, 80) || "—";
-      const urlCell = `\`${sanitizeExternalUrl(item.url)}\``;
-      const destCell = item.finalUrl && item.finalUrl !== item.url
-        ? `${sanitizeExternalText(item.reason || "issue", 32)}: \`${sanitizeExternalUrl(item.finalUrl)}\``
-        : sanitizeExternalText(item.reason || "http_error", 48);
-      const statusCell = sanitizeExternalText(item.status ?? "N/A", 16);
-      lines.push(`| ${schemeCell} | ${urlCell} | ${destCell} | ${statusCell} |`);
-    }
-    if (broken.length > 60) {
-      lines.push("", `_Showing first 60 of ${broken.length} flagged links._`);
+    lines.push("| Category | Count | Recommended Action |");
+    lines.push("| :--- | :---: | :--- |");
+    lines.push(`| Confirmed broken / moved / off-gov | ${counts.confirmed_broken_or_moved} | Replace, redirect, or archive immediately |`);
+    lines.push(`| TLS / certificate issues | ${counts.tls_or_cert_issue} | Verify renewal in browser; flag portal instability |`);
+    lines.push(`| Likely bot-blocked / WAF (403/429) | ${counts.likely_bot_blocked} | Spot-check from India IP / real browser |`);
+    lines.push(`| Transient / timeout / geo-blocked | ${counts.transient_or_geo_blocked} | Retry next weekly run; investigate persistent outages |`);
+
+    for (const [catKey, heading, limit] of FAILURE_SECTIONS) {
+      const bucket = broken.filter((item) => item.category === catKey);
+      if (bucket.length === 0) continue;
+      lines.push("", `### ${heading} (${bucket.length})`, "");
+      lines.push("| Scheme | URL | Destination / Reason | Status |");
+      lines.push("| :--- | :--- | :--- | :--- |");
+      for (const item of bucket.slice(0, limit)) {
+        const schemeCell = sanitizeExternalText(`${item.id || "—"} — ${item.name || ""}`, 80) || "—";
+        const urlCell = `\`${sanitizeExternalUrl(item.url)}\``;
+        const destCell = item.finalUrl && item.finalUrl !== item.url
+          ? `${sanitizeExternalText(item.reason || "issue", 32)}: \`${sanitizeExternalUrl(item.finalUrl)}\``
+          : sanitizeExternalText(item.reason || "http_error", 48);
+        const statusCell = sanitizeExternalText(item.status ?? "N/A", 16);
+        lines.push(`| ${schemeCell} | ${urlCell} | ${destCell} | ${statusCell} |`);
+      }
+      if (bucket.length > limit) {
+        lines.push("", `_Showing first ${limit} of ${bucket.length} links in this category._`);
+      }
     }
   }
 
@@ -899,13 +989,39 @@ export async function runFreshnessAudit(options = {}) {
     writeFileSync(exportUrlsPath, `${uniqueUrls.join("\n")}\n`, "utf-8");
   }
 
-  const brokenLinks = [];
-  const brokenSeen = new Set();
+  const brokenByUrl = new Map();
+  const priorityReason = (reason) => {
+    const r = String(reason || "").toLowerCase();
+    if (["off_gov_redirect", "ssrf_blocked", "non_https_url", "disallowed_host", "broken_redirect", "too_many_redirects"].includes(r)) {
+      return 3;
+    }
+    if (/ssl|tls|certificate|not trusted|expired/.test(r)) return 2;
+    if (r && r !== "http_error" && r !== "lychee_error") return 1;
+    return 0;
+  };
   const addBroken = (entry) => {
-    const key = `${entry.url}::${entry.reason}`;
-    if (brokenSeen.has(key)) return;
-    brokenSeen.add(key);
-    brokenLinks.push(entry);
+    const normalized = {
+      ...entry,
+      category: classifyLinkFailure(entry),
+    };
+    const existing = brokenByUrl.get(normalized.url);
+    if (!existing) {
+      brokenByUrl.set(normalized.url, normalized);
+      return;
+    }
+    const existingScore = priorityReason(existing.reason);
+    const nextScore = priorityReason(normalized.reason);
+    const merged =
+      nextScore > existingScore
+        ? { ...existing, ...normalized, status: normalized.status ?? existing.status }
+        : {
+            ...normalized,
+            ...existing,
+            finalUrl: existing.finalUrl || normalized.finalUrl,
+            status: existing.status ?? normalized.status,
+          };
+    merged.category = classifyLinkFailure(merged);
+    brokenByUrl.set(normalized.url, merged);
   };
 
   let lycheeToolError = false;
@@ -979,6 +1095,9 @@ export async function runFreshnessAudit(options = {}) {
     });
   }
 
+  const brokenLinks = Array.from(brokenByUrl.values());
+  const categoryCounts = summarizeFailureCategories(brokenLinks);
+
   const auditedAt = new Date().toISOString();
   const nextState = {
     lastRunAt: auditedAt,
@@ -1008,6 +1127,7 @@ export async function runFreshnessAudit(options = {}) {
     invalidStaticUrls: invalidCount,
     uniqueUrls: uniqueUrls.length,
     brokenCount: brokenLinks.length,
+    categoryCounts,
     circularUpdatedCount: circularRes.updated.length,
     brokenLinks,
     circularUpdates: circularRes.updated,
