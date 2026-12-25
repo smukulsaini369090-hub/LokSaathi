@@ -19,6 +19,15 @@ export const metadata: Metadata = {
   },
   description:
     "अपनी स्थानीय भाषा में बोलकर जानिए सरकारी योजनाओं की पात्रता, असली शुल्क व दस्तावेज़ों का सरल अर्थ।",
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/icons/icon-192.png", type: "image/png", sizes: "192x192" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
